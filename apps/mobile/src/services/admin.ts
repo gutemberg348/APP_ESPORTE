@@ -33,7 +33,7 @@ export const adminApi = {
   updatePlan: (token: string, body: ClubPlan) => request<ClubPlan>('/admin/plans', { token, method: 'PATCH', body }),
   membership: (token: string, body: { userId: string; planId: string; status: 'ACTIVE' | 'PENDING' | 'EXPIRED'; validUntil: string }) => request<Member>('/admin/memberships', { token, method: 'PUT', body }),
   account: (token: string, userId: string, active: boolean) => request('/admin/users/status', { token, method: 'PATCH', body: { userId, active } }),
-  confirm: (token: string, ticketId: string, receivedCents: number, reference: string, gatewayFeeCents = 0) => request<Ticket>('/admin/tickets/confirm-payment', { token, method: 'POST', body: { ticketId, receivedCents, reference, gatewayFeeCents, paymentVerified: true } }),
+  confirm: (token: string, ticketId: string, receivedCents: number, reference: string, gatewayFeeCents = 0, receivedVia: 'ONLINE' | 'COUNTER_CASH' | 'COUNTER_CARD' | 'COUNTER_PIX' = 'ONLINE') => request<Ticket>('/admin/tickets/confirm-payment', { token, method: 'POST', body: { ticketId, receivedCents, reference, gatewayFeeCents, receivedVia, paymentVerified: true } }),
   cancel: (token: string, ticketId: string) => request<Ticket>('/admin/tickets/cancel', { token, method: 'POST', body: { ticketId } }),
   inspect: (token: string, entryToken: string, matchId: string, sectorId: string) => request<TicketReview>('/admin/tickets/inspect', { token, method: 'POST', body: { token: entryToken, matchId, sectorId } }),
   admit: (token: string, entryToken: string, matchId: string, sectorId: string, quantity: number, requestKey: string) => request<AdmissionResult>('/admin/tickets/admit', { token, method: 'POST', body: { token: entryToken, matchId, sectorId, quantity, requestKey } }),

@@ -1,7 +1,10 @@
+export type SaleChannel = "ONLINE" | "COUNTER_CASH" | "COUNTER_CARD" | "COUNTER_PIX" | "TERMINAL_CARD" | "TERMINAL_PIX";
+export type CommissionRule = { mode: "FIXED" | "PER_TICKET" | "PERCENT"; value: number; recipient: "COMPANY" | "CLUB" };
 export interface FinancialSettings {
   id: string;
   companyName: string;
   companyBps: number;
+  channelRules: Record<SaleChannel, CommissionRule>;
   commissionBase: "NET" | "GROSS";
   gatewayBps: number;
   gatewayFixedCents: number;
@@ -31,6 +34,9 @@ export interface WithdrawalSummary { availableCents: number; availableToRequestC
 export type ReceiptParent = { withdrawalId: string; payoutId?: never } | { payoutId: string; withdrawalId?: never };
 export interface PayoutAttachment { id: string; name: string; mimeType: string; byteLength: number; sha256: string; createdAt: string; removedAt: string | null; removalReason: string | null }
 export interface FinancialSummary {
+  legacyManualSales: { id: string; reference: string; amountCents: number; ticket: { match: { homeTeam: string; awayTeam: string } } }[];
+  legacyCounterSales: { id: string; metodoBalcao: string | null; valorTotalCentavos: number; criadoEm: string; partida: { timeMandante: string; timeVisitante: string } }[];
+  commissionOnClubReceiptsCents: number;
   grossCents: number;
   refundedCents: number;
   gatewayFeeCents: number;
@@ -48,8 +54,14 @@ export interface FinancialSummary {
   serverTime: string;
 }
 export interface TicketFinancial {
+  counterOrder?: { id: string; partida: { timeMandante: string; timeVisitante: string } } | null;
   id: string;
   policy: {
+    channel?: SaleChannel;
+    companyFixedCents?: number;
+    companyUnitCents?: number;
+    saleQuantity?: number;
+    recipient?: "COMPANY" | "CLUB";
     companyBps: number;
     commissionBase: "NET" | "GROSS";
     settingsVersion: number;

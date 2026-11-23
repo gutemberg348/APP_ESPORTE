@@ -3,6 +3,9 @@ import { View } from "react-native";
 import { Settings2 } from "lucide-react-native";
 import type {
   FinancialSettings,
+  SaleChannel, CommissionRule,
+  TicketFinancial,
+  FinancialSummary,
   ClubPayout,
 } from "@nacional/shared/finance";
 import { centsInput } from "@nacional/shared/forms";
@@ -67,6 +70,16 @@ export function AdminPayoutAlert({
 }
 const percent = (bps: number) =>
   (bps / 100).toLocaleString("pt-BR", { maximumFractionDigits: 2 });
+const channels: Record<SaleChannel, string> = {
+  ONLINE: "Ingresso online · app e site", COUNTER_CASH: "Bilheteria · dinheiro",
+  COUNTER_CARD: "Bilheteria · cartão físico", COUNTER_PIX: "Bilheteria · Pix",
+  TERMINAL_CARD: "Moderninha · cartão", TERMINAL_PIX: "Moderninha · Pix",
+};
+const channelIds = Object.keys(channels) as SaleChannel[];
+const counterMethod: Partial<Record<SaleChannel, string>> = {
+  COUNTER_CASH: "CASH", COUNTER_CARD: "CARD", COUNTER_PIX: "PIX", TERMINAL_CARD: "PAGBANK", TERMINAL_PIX: "PIX",
+};
+const formatRule = (rule: CommissionRule) => rule.mode === "PERCENT" ? percent(rule.value) + "%" : money(rule.value) + (rule.mode === "PER_TICKET" ? " / ingresso" : " / pagamento");
 function bps(value: string) {
   if (!/^\d{1,3}([,.]\d{1,2})?$/.test(value))
     throw new Error("Informe um percentual entre 0 e 100, com até duas casas.");
@@ -88,6 +101,9 @@ export function AdminFinancePanel({
     [tab, setTab] = useState("Resumo"),
     [config, setConfig] = useState<FinancialSettings | null>(null),
     [adopt, setAdopt] = useState(false),
+    [oldOrder, setOldOrder] = useState<(Pick<FinancialSummary["legacyCounterSales"][number], "id" | "metodoBalcao" | "valorTotalCentavos"> & { source: "manual" | "counter" }) | null>(null),
+    [oldFee, setOldFee] = useState(""),
+    [oldChannel, setOldChannel] = useState<SaleChannel | "">(""),
     [legacyReason, setLegacyReason] = useState("");
   const filters = useMemo(() => ({ limit: "25", offset: "0" }), []),
     summary = useAdminReport(loadSummary, filters, refreshKey + revision),
@@ -101,6 +117,12 @@ export function AdminFinancePanel({
     setConfig(await financeApi.settings(token!));
   };
   const totals = summary.data;
+  const oldOrders = [
+    ...(totals?.legacyCounterSales ?? []).map(order => ({ ...order, source: "counter" as const, reference: order.id })),
+    ...(totals?.legacyManualSales ?? []).map(sale => ({ id: sale.id, reference: sale.reference, source: "manual" as const,
+      metodoBalcao: null, valorTotalCentavos: sale.amountCents,
+      partida: { timeMandante: sale.ticket.match.homeTeam, timeVisitante: sale.ticket.match.awayTeam } })),
+  ];
   const owner = member?.role === "OWNER";
   return (
     <View style={{ gap: 22 }}>
@@ -126,8 +148,7 @@ export function AdminFinancePanel({
           />
         ) : config ? (
           <ReportMetrics items={[
-            { label: "Comissão da empresa", value: `${percent(config.companyBps)}%`, hint: config.commissionBase === "GROSS" ? "Sobre o bruto" : "Sobre o líquido" },
-            { label: "Participação do clube", value: `${percent(10000 - config.companyBps)}%` },
+            ...channelIds.map(id => ({ label: channels[id], value: formatRule(config.channelRules[id]), hint: config.channelRules[id].recipient === "CLUB" ? "Clube recebe a venda" : "Empresa recebe a venda" })),
             { label: "Tarifa prevista por cobrança", value: `${percent(config.gatewayBps)}% + ${money(config.gatewayFixedCents)}` },
             { label: "Dia de repasse", value: days[config.payoutWeekday] ?? "—", hint: config.clubRecipient || undefined },
           ]} />
@@ -141,7 +162,7 @@ export function AdminFinancePanel({
           <ReportMetrics
             items={[
               {
-                label: "A repassar ao time",
+                label: "Saldo do acerto com o clube",
                 value: totals ? money(totals.outstandingCents) : "—",
                 hint: totals
                   ? `${money(totals.availableCents)} liberados para envio`
@@ -150,7 +171,12 @@ export function AdminFinancePanel({
               {
                 label: "Comissão da empresa",
                 value: totals ? money(totals.companyCents) : "—",
-                hint: `${config ? percent(config.companyBps) : "10"}% · ${config?.commissionBase === "GROSS" ? "sobre o bruto" : "sobre o líquido após gateway"}`,
+                hint: "Soma das comissões por pagamento",
+              },
+              {
+                label: "Comissão nas vendas recebidas pelo clube",
+                value: totals ? money(totals.commissionOnClubReceiptsCents) : "—",
+                hint: "Total de comissões descontadas do saldo do time",
               },
               {
                 label: "Taxas do gateway",
@@ -177,9 +203,8 @@ export function AdminFinancePanel({
           )}
           {totals && totals.outstandingCents < 0 && (
             <AdminNotice tone="warning">
-              O time recebeu {money(-totals.outstandingCents)} além do saldo
-              atual, por ajustes ou devoluções posteriores. Esse valor será
-              compensado nos próximos recebimentos.
+              Saldo devedor do time de {money(-totals.outstandingCents)}.
+              Os próximos créditos compensam esse valor antes de liberar novos saques.
             </AdminNotice>
           )}
           {!!totals?.blockedCount && (
@@ -216,12 +241,30 @@ export function AdminFinancePanel({
             </Panel>
           ) : (
             <>
-              <FinancialReceipts refreshKey={refreshKey + revision} />
+              {!!oldOrders.length && <AdminSection title="Recebimentos anteriores ao acerto" description="Confira cada pedido pago para incluí-lo no saldo com a regra atual.">
+                {oldOrders.map(order => <Panel key={order.id} style={{ gap: 6 }}>
+                  <Text>{order.partida.timeMandante} × {order.partida.timeVisitante} · {money(order.valorTotalCentavos)}</Text>
+                  <Text selectable>{order.reference}</Text>
+                  {owner && <AdminButton label="Conferir pedido" onPress={() => { setOldOrder(order); setOldChannel(""); setOldFee(""); setLegacyReason(""); }} />}
+                </Panel>)}
+              </AdminSection>}
+              <FinancialReceipts refreshKey={refreshKey + revision} onSaved={reload} />
               <RefundCosts refreshKey={refreshKey + revision} />
             </>
           )}
         </>
       )}
+      {owner && oldOrder && <Sheet visible title="Incluir venda no acerto" onClose={() => { if (!busy) setOldOrder(null); }}>
+        <Text>{money(oldOrder.valorTotalCentavos)} · {oldOrder.id}</Text>
+        <AdminSelect label="Canal confirmado" value={oldChannel} onChange={v => setOldChannel(v as SaleChannel)}
+          options={channelIds.filter(id => oldOrder.source === "manual" || (id !== "ONLINE" &&
+            (!oldOrder.metodoBalcao || counterMethod[id] === oldOrder.metodoBalcao))).map(id => ({ value: id, label: channels[id] }))} />
+        {oldOrder.source === "manual" && <AdminField label="Tarifa conferida" prefix="R$" numeric value={oldFee} onChange={setOldFee} hint="Informe zero quando o recebimento foi sem tarifa." />}
+        <AdminField label="Referência ou motivo da conferência" value={legacyReason} onChange={setLegacyReason} />
+        {!!error && <AdminNotice tone="error">{error}</AdminNotice>}
+        <AdminButton primary label="Aplicar regra atual a esta venda" disabled={busy || !oldChannel || legacyReason.trim().length < 10 || (oldOrder.source === "manual" && !oldFee)}
+          onPress={() => void run(async () => { if (!oldChannel) return; await financeApi.adoptSale(token!, oldOrder.source, oldOrder.id, oldChannel, legacyReason, oldOrder.source === "manual" ? parseAmount(oldFee, true) : undefined); setOldOrder(null); await reload(); })} />
+      </Sheet>}
       {owner && adopt && (
         <Sheet
           visible
@@ -268,7 +311,11 @@ function FinanceSettingsForm({
 }) {
   const { token } = useSession(),
     [company, setCompany] = useState(settings.companyName),
-    [companyPct, setCompanyPct] = useState(percent(settings.companyBps)),
+    [channel, setChannel] = useState<SaleChannel>("ONLINE"),
+    [rules, setRules] = useState(() => channelIds.map(id => {
+      const rule = settings.channelRules[id];
+      return { ...rule, id, input: rule.mode === "PERCENT" ? percent(rule.value) : centsInput(rule.value) };
+    })),
     [base, setBase] = useState(settings.commissionBase),
     [gatewayPct, setGatewayPct] = useState(percent(settings.gatewayBps)),
     [fixed, setFixed] = useState(centsInput(settings.gatewayFixedCents)),
@@ -276,37 +323,32 @@ function FinanceSettingsForm({
     [recipient, setRecipient] = useState(settings.clubRecipient),
     [pix, setPix] = useState(settings.clubPixKey),
     { busy, error, run } = useShopAction();
+  const selected = rules.find(rule => rule.id === channel)!;
+  function editRule(changes: Partial<Pick<typeof selected, "mode" | "recipient" | "input">>) {
+    setRules(previous => previous.map(rule => rule.id === channel ? { ...rule, ...changes } : rule));
+  }
   return (
     <Panel style={{ gap: 22 }}>
       <AdminSection
-        title="Divisão de cada ingresso"
-        description="Novas reservas guardam esta regra. Alterar aqui não muda o acordo de uma venda já criada."
+        title="Comissão por pagamento de ingressos"
+        description="Escolha o canal, ajuste a comissão e salve. A regra vale a partir da próxima reserva."
       >
         <AdminField
           label="Nome da empresa"
           value={company}
           onChange={setCompany}
         />
-        <AdminFormGrid>
-          <AdminField
-            label="Comissão da empresa"
-            prefix="%"
-            value={companyPct}
-            onChange={setCompanyPct}
-            numeric
-            grow
-          />
-          <AdminField
-            label="Participação do time"
-            prefix="%"
-            value={String(
-              Math.max(0, 100 - Number(companyPct.replace(",", "."))),
-            ).replace(".", ",")}
-            onChange={() => {}}
-            editable={false}
-            grow
-          />
-        </AdminFormGrid>
+        <AdminSelect label="Canal e meio de pagamento" value={channel} onChange={id => setChannel(id as SaleChannel)}
+          options={channelIds.map(id => ({ value: id, label: channels[id] }))} />
+        <AdminSelect label="Tipo de comissão" value={selected.mode}
+          options={[{ value: "PERCENT", label: "Percentual" }, { value: "PER_TICKET", label: "Valor fixo por ingresso" }, { value: "FIXED", label: "Valor fixo por pagamento" }]}
+          onChange={mode => { if (mode !== selected.mode) editRule({ mode: mode as CommissionRule["mode"], input: "0" }); }} />
+        <AdminField label="Comissão da empresa" prefix={selected.mode === "PERCENT" ? "%" : "R$"} numeric
+          hint={selected.mode === "PER_TICKET" ? "Multiplicada pela quantidade de ingressos do pedido." : selected.mode === "FIXED" ? "Aplicada uma vez por pagamento." : undefined}
+          value={selected.input} onChange={input => editRule({ input })} />
+        <AdminSelect label="Quem recebe o pagamento?" value={selected.recipient}
+          options={[{ value: "COMPANY", label: "Empresa" }, { value: "CLUB", label: "Clube" }]}
+          onChange={recipient => editRule({ recipient: recipient as CommissionRule["recipient"] })} />
         <AdminSelect
           label="Base da comissão"
           value={base}
@@ -389,10 +431,20 @@ function FinanceSettingsForm({
         loading={busy}
         onPress={() =>
           void run(async () => {
+            const channelRules = Object.fromEntries(rules.map(rule => {
+              try {
+                const value = rule.mode === "PERCENT" ? bps(rule.input) : parseAmount(rule.input, true);
+                return [rule.id, { mode: rule.mode, recipient: rule.recipient, value }];
+              } catch (error) {
+                setChannel(rule.id);
+                throw error;
+              }
+            })) as FinancialSettings["channelRules"];
             await financeApi.saveSettings(token!, {
               version: settings.version,
               companyName: company,
-              companyBps: bps(companyPct),
+              companyBps: channelRules.ONLINE.mode === "PERCENT" ? channelRules.ONLINE.value : 0,
+              channelRules,
               commissionBase: base,
               gatewayBps: bps(gatewayPct),
               gatewayFixedCents: parseAmount(fixed, true),
@@ -595,7 +647,11 @@ export function PayoutHistory({
     </View>
   );
 }
-function FinancialReceipts({ refreshKey }: { refreshKey: number }) {
+function FinancialReceipts({ refreshKey, onSaved }: { refreshKey: number; onSaved: () => Promise<void> }) {
+  const { member, token } = useSession();
+  const [receipt, setReceipt] = useState<TicketFinancial | null>(null);
+  const [fee, setFee] = useState("");
+  const action = useShopAction();
   const { colors } = useTheme(),
     [offset, setOffset] = useState(0),
     filters = useMemo(
@@ -632,14 +688,14 @@ function FinancialReceipts({ refreshKey }: { refreshKey: number }) {
           cells: [
             <View>
               <Text style={{ color: colors.text, fontSize: 12 }}>
-                {row.payment?.ticket.user.name}
+                {row.payment?.ticket.user.name ?? channels[row.policy.channel ?? "ONLINE"]}
               </Text>
               <Text style={{ color: colors.subtle, fontSize: 11 }}>
-                {row.payment?.ticket.match.homeTeam} ×{" "}
-                {row.payment?.ticket.match.awayTeam}
+                {row.payment?.ticket.match.homeTeam ?? row.counterOrder?.partida.timeMandante} ×{" "}
+                {row.payment?.ticket.match.awayTeam ?? row.counterOrder?.partida.timeVisitante}
               </Text>
               <Text selectable style={{ color: colors.subtle, fontSize: 10 }}>
-                {row.payment?.ticket.id}
+                {row.payment?.ticket.id ?? row.counterOrder?.id}
               </Text>
             </View>,
             ...[
@@ -677,14 +733,30 @@ function FinancialReceipts({ refreshKey }: { refreshKey: number }) {
                 }
               />
               <Text style={{ color: colors.subtle, fontSize: 10 }}>
-                {percent(row.policy.companyBps)}% ·{" "}
+                {row.policy.companyUnitCents !== undefined ? money(row.policy.companyUnitCents) + " × " + row.policy.saleQuantity : row.policy.companyFixedCents !== undefined ? money(row.policy.companyFixedCents) : percent(row.policy.companyBps) + "%"} ·{" "}
                 {row.policy.commissionBase === "NET" ? "líquido" : "bruto"}
               </Text>
+              <Text style={{ color: colors.muted, fontSize: 11 }}>
+                {row.policy.recipient === "CLUB" ? "Recebido pelo clube · débito " + money(row.companyCents) : "Recebido pela empresa · crédito " + money(row.clubCents)}
+              </Text>
+              {member?.role === "OWNER" && row.feeSource === "ESTIMATED" && (
+                <AdminButton label="Conferir tarifa" onPress={() => { setFee(centsInput(row.gatewayFeeCents)); setReceipt(row); }} />
+              )}
             </View>,
           ],
         }))}
         empty="Ainda não há recebimentos com regra financeira registrada."
       />
+      {receipt && <Sheet visible title="Conferir tarifa no extrato" onClose={() => { if (!action.busy) setReceipt(null); }}>
+        <Text>Valor bruto {money(receipt.grossCents)}</Text>
+        <AdminField label="Tarifa efetivamente cobrada" prefix="R$" numeric value={fee} onChange={setFee} />
+        {!!action.error && <AdminNotice tone="error">{action.error}</AdminNotice>}
+        <AdminButton label="Confirmar tarifa do extrato" primary disabled={action.busy || !fee} onPress={() => void action.run(async () => {
+          await financeApi.confirmFee(token!, receipt.id, receipt.version, parseAmount(fee, true));
+          setReceipt(null);
+          await onSaved();
+        })} />
+      </Sheet>}
       <FinancePager
         offset={offset}
         total={data?.total || 0}

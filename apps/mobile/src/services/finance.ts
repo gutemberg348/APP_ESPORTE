@@ -1,11 +1,16 @@
 import type {
   FinancialSettings,
+  SaleChannel,
   FinancialSummary,
   ClubPayout,
   TicketFinancial,
 } from "@nacional/shared/finance";
 import { request } from "./api";
 export const financeApi = {
+  adoptSale: (token: string, source: "manual" | "counter", id: string, channel: SaleChannel, reason: string, feeCents?: number) =>
+    request("/admin/finance/legacy/" + source, { token, method: "POST", body: { id, channel, reason, feeCents } }),
+  confirmFee: (token: string, id: string, version: number, feeCents: number) =>
+    request("/admin/finance/receipts/fee", { token, method: "POST", body: { id, version, feeCents } }),
   settings: (token: string) =>
     request<FinancialSettings>("/admin/finance/settings", { token }),
   saveSettings: (

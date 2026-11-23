@@ -106,7 +106,7 @@ test("club admins request withdrawals and only the company owner can process or 
     for (const [method, path] of [
       ["POST", "withdrawals"], ["POST", "withdrawals/send"], ["POST", "withdrawals/cancel"],
       ["POST", "withdrawals/attachments"], ["DELETE", "withdrawals/attachments"],
-      ["POST", "finance/payouts"], ["POST", "finance/payouts/void"], ["PUT", "finance/settings"], ["POST", "finance/legacy"],
+      ["POST", "finance/payouts"], ["POST", "finance/payouts/void"], ["PUT", "finance/settings"], ["POST", "finance/legacy"], ["POST", "finance/receipts/fee"],
     ]) {
       const canAct = path === "withdrawals" ? role === "ADMIN" : role === "OWNER";
       const result = await inject(app, "/v1/admin/" + path, { method, headers: { authorization: "Bearer test", "content-type": "application/json" }, body: "{}" });

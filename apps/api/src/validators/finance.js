@@ -1,10 +1,20 @@
 import { z } from "zod";
 const money = z.number().int().min(0).max(100000000);
+export const confirmFeeSchema = z.object({ id: z.uuid(), version: z.number().int().nonnegative(), feeCents: money }).strict();
+export const saleChannel = z.enum(["ONLINE", "COUNTER_CASH", "COUNTER_CARD", "COUNTER_PIX", "TERMINAL_CARD", "TERMINAL_PIX"]);
+export const adoptCounterSchema = z.object({ id: z.uuid(), channel: saleChannel.exclude(["ONLINE"]), reason: z.string().trim().min(10).max(500) }).strict();
+export const adoptManualSchema = adoptCounterSchema.extend({ channel: saleChannel, feeCents: money });
+const rule = z.object({
+  mode: z.enum(["PERCENT", "FIXED", "PER_TICKET"]),
+  value: money,
+  recipient: z.enum(["COMPANY", "CLUB"]),
+}).strict().refine(r => r.mode !== "PERCENT" || r.value <= 10000, "A comissão não pode ultrapassar 100%.");
 export const financeSettingsSchema = z
   .object({
     version: z.number().int().min(0),
     companyName: z.string().trim().min(2).max(100),
     companyBps: z.number().int().min(0).max(10000),
+    channelRules: z.record(saleChannel, rule).optional(),
     commissionBase: z.enum(["NET", "GROSS"]),
     gatewayBps: z.number().int().min(0).max(10000),
     gatewayFixedCents: money,

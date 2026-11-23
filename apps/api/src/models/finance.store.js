@@ -3,10 +3,15 @@ import { serializable, clubDay } from "../lib/business-rules.js";
 import { AppError } from "../lib/errors.js";
 import {
   captureFinancialPolicy,
+  recordCounterFinancial,
+  reconcileEstimatedFee,
   recordTicketFinancial,
 } from "../lib/ticket-finance.js";
 const error = (code, message) => new AppError(409, code, message);
 const sum = (row, key) => row._sum[key] || 0;
+const oldCounterSale = { statusPagamento: "PAGO", valorTotalCentavos: { gt: 0 }, financial: { is: null }, ingressos: { some: {} } };
+const oldManualReceipt = { method: "MANUAL", amountCents: { gt: 0 }, financial: { is: null } };
+const legacyMethods = { COUNTER_CASH: "CASH", COUNTER_CARD: "CARD", TERMINAL_CARD: "PAGBANK", COUNTER_PIX: "PIX", TERMINAL_PIX: "PIX" };
 const jsonPayout = (row) => ({
   ...row,
   balanceBeforeCents: Number(row.balanceBeforeCents),
@@ -55,8 +60,11 @@ export function createFinanceStore(client, { now = () => new Date() } = {}) {
       },
     });
     const ready = await tx.ticketFinancial.aggregate({
-      where: { blocked: false, feeSource: { in: ["PROVIDER", "MANUAL"] } },
+      where: { heldByClub: false, blocked: false, feeSource: { in: ["PROVIDER", "MANUAL"] } },
       _sum: { clubCents: true },
+    });
+    const clubReceipts = await tx.ticketFinancial.aggregate({
+      where: { heldByClub: true }, _sum: { clubCents: true, companyCents: true },
     });
     const sent = await tx.clubPayout.aggregate({
       where: { voidedAt: null },
@@ -68,6 +76,9 @@ export function createFinanceStore(client, { now = () => new Date() } = {}) {
     const unissuedFeeCents = sum(unissued, "gatewayFeeCents");
     const totalSentCents = sum(sent, "amountCents"),
       clubEarnedCents = sum(totals, "clubCents") - unissuedFeeCents;
+    const payable = clubEarnedCents - sum(clubReceipts, "clubCents");
+    const commissionOnClubReceiptsCents = sum(clubReceipts, "companyCents");
+    const deductions = totalSentCents + commissionOnClubReceiptsCents;
     return {
       grossCents: sum(totals, "grossCents") + sum(unissued, "grossCents"),
       refundedCents:
@@ -76,11 +87,12 @@ export function createFinanceStore(client, { now = () => new Date() } = {}) {
       companyCents: sum(totals, "companyCents"),
       clubEarnedCents,
       totalSentCents,
-      outstandingCents: clubEarnedCents - totalSentCents,
+      commissionOnClubReceiptsCents,
+      outstandingCents: payable - deductions,
       availableCents: Math.max(
         0,
-        Math.min(clubEarnedCents, sum(ready, "clubCents") - unissuedFeeCents) -
-          totalSentCents,
+        Math.min(payable, sum(ready, "clubCents") - unissuedFeeCents) -
+          deductions,
       ),
     };
   }
@@ -160,6 +172,40 @@ export function createFinanceStore(client, { now = () => new Date() } = {}) {
   }
   return {
     balancesInTransaction: balances,
+    adoptManualSale(actorId, { id, channel, reason, feeCents }) {
+      return serializable(client, async tx => {
+        const payment = await tx.ticketPayment.findFirst({ where: { ...oldManualReceipt, id } });
+        if (!payment) throw error("LEGACY_SALE_CHANGED", "O recebimento já foi conciliado ou mudou de situação.");
+        if (feeCents > payment.amountCents) throw error("INVALID_FEE", "A tarifa não pode ultrapassar o valor recebido.");
+        const financialPolicy = await captureFinancialPolicy(tx, channel);
+        const ticket = await tx.ticket.update({ where: { id: payment.ticketId }, data: { financialPolicy } });
+        await recordTicketFinancial(tx, { ...ticket, payment }, { reason, manualFeeCents: feeCents });
+        await tx.auditLog.create({ data: { actorId, action: "LEGACY_MANUAL_FINANCE_ADOPTED", entityId: id, details: { channel, reason, feeCents } } });
+        return { id };
+      });
+    },
+    adoptCounterSale(actorId, { id, channel, reason }) {
+      return serializable(client, async tx => {
+        const order = await tx.pedidoIngressoV1.findFirst({ where: { ...oldCounterSale, id } });
+        if (!order) throw error("LEGACY_SALE_CHANGED", "Esse pedido já foi conciliado ou mudou de situação.");
+        const method = legacyMethods[channel];
+        if (!method || (order.metodoBalcao && order.metodoBalcao !== method))
+          throw error("LEGACY_METHOD_MISMATCH", "Selecione o meio de pagamento registrado na venda.");
+        const saved = await tx.pedidoIngressoV1.update({ where: { id }, data: {
+          metodoBalcao: method, financialPolicy: await captureFinancialPolicy(tx, channel),
+        } });
+        await recordCounterFinancial(tx, saved);
+        await tx.auditLog.create({ data: { actorId, action: "LEGACY_COUNTER_FINANCE_ADOPTED", entityId: id, details: { channel, reason } } });
+        return { id };
+      });
+    },
+    confirmFee(actorId, input) {
+      return serializable(client, async tx => {
+        const row = await reconcileEstimatedFee(tx, input);
+        await tx.auditLog.create({ data: { actorId, action: "TICKET_FEE_CONFIRMED", entityId: row.id, details: input } });
+        return row;
+      });
+    },
     settings,
     saveSettings(actorId, { version, ...data }) {
       return serializable(client, async (tx) => {
@@ -169,6 +215,12 @@ export function createFinanceStore(client, { now = () => new Date() } = {}) {
             "FINANCE_SETTINGS_CHANGED",
             "As configurações mudaram. Atualize a página antes de salvar.",
           );
+        if (current.channelRules && !data.channelRules && current.companyBps !== data.companyBps)
+          throw error("FINANCE_RULES_REQUIRED", "Atualize o painel para editar a comissão por canal.");
+        if (data.channelRules) {
+          const online = data.channelRules.ONLINE;
+          data.companyBps = online.mode === "PERCENT" ? online.value : 0;
+        }
         const saved = await tx.financialSettings.update({
           where: { id: "main" },
           data: { ...data, version: { increment: 1 } },
@@ -181,6 +233,7 @@ export function createFinanceStore(client, { now = () => new Date() } = {}) {
             details: {
               before: {
                 companyBps: current.companyBps,
+                channelRules: current.channelRules,
                 commissionBase: current.commissionBase,
                 gatewayBps: current.gatewayBps,
                 gatewayFixedCents: current.gatewayFixedCents,
@@ -212,12 +265,20 @@ export function createFinanceStore(client, { now = () => new Date() } = {}) {
             where: { blocked: true },
           });
           const legacy = await tx.ticketPayment.aggregate({
-            where: { amountCents: { gt: 0 }, financial: { is: null } },
+            where: { amountCents: { gt: 0 }, method: { not: "MANUAL" }, financial: { is: null } },
             _sum: { amountCents: true },
             _count: { id: true },
           });
           return {
             ...totals,
+            legacyManualSales: await tx.ticketPayment.findMany({ where: oldManualReceipt, take: 20,
+              orderBy: [{ confirmedAt: "asc" }, { id: "asc" }],
+              select: { id: true, reference: true, amountCents: true, ticket: { select: { match: { select: { homeTeam: true, awayTeam: true } } } } },
+            }),
+            legacyCounterSales: await tx.pedidoIngressoV1.findMany({ where: oldCounterSale, take: 20,
+              orderBy: [{ criadoEm: "asc" }, { id: "asc" }],
+              select: { id: true, metodoBalcao: true, valorTotalCentavos: true, criadoEm: true, partida: { select: { timeMandante: true, timeVisitante: true } } },
+            }),
             pendingFeeCount,
             blockedCount,
             legacyCount: legacy._count.id,
@@ -239,6 +300,7 @@ export function createFinanceStore(client, { now = () => new Date() } = {}) {
       const [items, total] = await Promise.all([
         client.ticketFinancial.findMany({
           include: {
+            counterOrder: { select: { id: true, partida: { select: { timeMandante: true, timeVisitante: true } } } },
             payment: {
               include: {
                 ticket: {
@@ -339,7 +401,7 @@ export function createFinanceStore(client, { now = () => new Date() } = {}) {
           rows = await tx.ticket.findMany({
             where: {
               payment: {
-                is: { amountCents: { gt: 0 }, financial: { is: null } },
+                is: { amountCents: { gt: 0 }, method: { not: "MANUAL" }, financial: { is: null } },
               },
             },
             include: { payment: true, paymentIntents: true },

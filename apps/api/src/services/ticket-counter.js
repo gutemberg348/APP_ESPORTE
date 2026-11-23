@@ -6,6 +6,7 @@ import { db } from '../config/database.js';
 import { env } from '../config/env.js';
 import { closeCounterReservation, releaseExpiredCounterOrders } from '../models/counter-reservation.js';
 import { readBusinessSettings } from '../lib/business-settings.js';
+import { captureFinancialPolicy } from '../lib/ticket-finance.js';
 import { serializable } from '../lib/business-rules.js';
 import { AppError } from '../lib/errors.js';
 import { issueTicketInTransaction } from '../models/ingresso-v1-operacao.model.js';
@@ -41,7 +42,7 @@ export function createTicketCounter(client, slug, settings = env) {
         available: Math.min(lot.quantidadeMaxima - lot.quantidadeVendida - lot.quantidadeReservada - (standardLot(a.lotes)?.id === lot.id ? appUsed : 0), a.capacidadeLiberada - a.quantidadeVendida - a.quantidadeReservada - appUsed) };
     }).filter(lot => lot.available > 0);
   }
-  async function sale(userId, input) {
+  async function sale(userId, input, terminal = false) {
     await releaseExpiredCounterOrders(client, slug);
     const digest = createHash('sha256').update(JSON.stringify(input)).digest('hex');
     const previous = async tx => {
@@ -70,7 +71,9 @@ export function createTicketCounter(client, slug, settings = env) {
         if (input.method === 'PIX' && lot.precoCentavos <= 0) throw new AppError(422, 'FREE_TICKET', 'Este lote é gratuito. Emita a cortesia sem gerar Pix.');
         const match = lot.alocacao.partida;
         const expiresAt = new Date(Math.min(Date.now() + business.ticketReservationMinutes * 60000, (match.fimVendas || match.dataPartida).getTime()));
-        const order = await tx.pedidoIngressoV1.create({ data: { usuarioId: userId, partidaId: lot.alocacao.partidaId,
+        const channel = input.method === 'PAGBANK' ? 'TERMINAL_CARD' : terminal && input.method === 'PIX' ? 'TERMINAL_PIX' : 'COUNTER_' + input.method;
+        const financialPolicy = await captureFinancialPolicy(tx, channel);
+        const order = await tx.pedidoIngressoV1.create({ data: { financialPolicy, usuarioId: userId, partidaId: lot.alocacao.partidaId,
           statusPagamento: 'PENDENTE', expiraEm: expiresAt, chaveBalcao: input.key, resumoBalcao: digest, metodoBalcao: input.method, valorTotalCentavos: input.quantity * lot.precoCentavos } });
         if (input.method === 'PIX') {
           await tx.gatewayIntent.create({ data: {

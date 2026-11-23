@@ -69,6 +69,7 @@ export function IngressosEmitidosV1Panel({
   const [partidaId, setPartidaId] = useState('');
   const [alocacaoId, setAlocacaoId] = useState('');
   const [loteId, setLoteId] = useState('');
+  const [metodoBalcao, setMetodoBalcao] = useState<'' | 'CASH' | 'CARD' | 'PIX'>('');
   const [nomeTitular, setNomeTitular] = useState('');
   const [cpfTitular, setCpfTitular] = useState('');
   const [mapaBloco, setMapaBloco] = useState<MapaBlocoRespostaV1 | null>(null);
@@ -144,6 +145,7 @@ export function IngressosEmitidosV1Panel({
   }
 
   function openEmitir() {
+    setMetodoBalcao('');
     mapRequest.current++;
     setPartidaId(initialPartidaId || (filtroPartidaId.startsWith('game:') ? filtroPartidaId.slice(5) : ''));
     setAlocacaoId('');
@@ -228,6 +230,7 @@ export function IngressosEmitidosV1Panel({
         partidaId,
         alocacaoId,
         ...(loteId ? { loteId } : {}),
+        ...(metodoBalcao ? { metodoBalcao } : {}),
         nomeTitular: nomeTitular.trim(),
         cpfTitular: cpfTitular.trim() || null,
         blocoEscolhido: alocacaoSelecionada?.setor.numerado ? blocoEscolhido : null,
@@ -445,6 +448,12 @@ export function IngressosEmitidosV1Panel({
                 }))}
                 onChange={setLoteId}
               />
+              {(alocacaoSelecionada?.lotes.find(l => l.id === loteId)?.precoCentavos ?? 0) > 0 && (
+                <AdminSelect label="Pagamento já recebido" value={metodoBalcao}
+                  placeholder="Selecione como recebeu" disabled={busy}
+                  options={[{ value: 'CASH', label: 'Dinheiro em mãos' }, { value: 'CARD', label: 'Cartão físico aprovado' }, { value: 'PIX', label: 'Pix conferido na conta' }]}
+                  onChange={v => setMetodoBalcao(v as typeof metodoBalcao)} />
+              )}
             </AdminFormGrid>
           </AdminSection>
 
@@ -601,6 +610,7 @@ export function IngressosEmitidosV1Panel({
           <Text style={{ color: colors.muted, fontSize: 13 }}>A emissão manual registra o pedido como pago e libera o bilhete para a portaria.</Text>
           <Button
             label="Emitir ingresso e gerar bilhete"
+            disabled={(alocacaoSelecionada?.lotes.find(l => l.id === loteId)?.precoCentavos ?? 0) > 0 && !metodoBalcao}
             loading={busy}
             onPress={() => void emitir()}
           />

@@ -1,4 +1,5 @@
 import { serializable } from '../lib/business-rules.js';
+import { recordCounterFinancial } from '../lib/ticket-finance.js';
 
 // A counter order contains a single lot. Move its inventory and tickets together.
 export async function closeCounterReservation(tx, order, status, actorId) {
@@ -6,6 +7,7 @@ export async function closeCounterReservation(tx, order, status, actorId) {
   const changed = await tx.pedidoIngressoV1.updateMany({ where: { id: order.id, statusPagamento: 'PENDENTE',
     ...(status === 'EXPIRADO' && { pagbankTentativa: null }) }, data: { statusPagamento: status } });
   if (!changed.count) return;
+  if (paid) await recordCounterFinancial(tx, order);
   const tickets = await tx.ingressoV1.findMany({ where: { pedidoId: order.id, status: 'RESERVADO' }, select: { loteId: true, alocacaoId: true } });
   if (!tickets.length) throw new Error('Reserva da bilheteria sem ingressos.');
   const stock = { quantidadeReservada: { decrement: tickets.length }, ...(paid && { quantidadeVendida: { increment: tickets.length } }) };

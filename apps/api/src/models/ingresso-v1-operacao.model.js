@@ -1,6 +1,7 @@
 import { assertMatchSchedule, openGateNow } from '../lib/ticket-rules.js';
 import { appOccupancy, standardLot } from './match-inventory.js';
 import { releaseExpiredCounterOrders } from './counter-reservation.js';
+import { captureFinancialPolicy, recordCounterFinancial } from '../lib/ticket-finance.js';
 import { serializable } from '../lib/business-rules.js';
 import { signTicketV1Token } from '../lib/ingresso-v1-token.js';
 import { gateV1Service } from '../services/gate-v1.service.js';
@@ -357,12 +358,19 @@ export async function issueTicketInTransaction(tx, actorId, input, order) {
 
   const reserved = order?.statusPagamento === 'PENDENTE';
   const counter = reserved ? 'quantidadeReservada' : 'quantidadeVendida';
+  if (!order && lote.precoCentavos > 0 && !input.metodoBalcao) {
+    throw new AppError(422, 'PAYMENT_METHOD_REQUIRED', 'Informe como recebeu o pagamento deste ingresso.');
+  }
   const pedido = order || await tx.pedidoIngressoV1.create({
     data: {
       usuarioId: actorId,
       partidaId,
       valorTotalCentavos: lote.precoCentavos,
       statusPagamento: 'PAGO',
+      ...(lote.precoCentavos > 0 && {
+        metodoBalcao: input.metodoBalcao,
+        financialPolicy: await captureFinancialPolicy(tx, 'COUNTER_' + input.metodoBalcao),
+      }),
     },
   });
 
@@ -409,6 +417,7 @@ export async function issueTicketInTransaction(tx, actorId, input, order) {
     tx
   );
 
+  if (!order) await recordCounterFinancial(tx, pedido);
   return createdTicket;
 }
 

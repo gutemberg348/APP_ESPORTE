@@ -250,8 +250,13 @@ test('Sicredi durable Pix saga with isolated PostgreSQL, refunds and legacy isol
     await store.process(intent.id);
     issued = await counter.receipt(seller.id, input.key);
     assert.equal(issued.statusPagamento, 'ESTORNADO');
+    const financial = await db.ticketFinancial.findUniqueOrThrow({ where: { counterOrderId: order.id } });
+    assert.equal(financial.refundedCents, 10);
+    assert.equal(financial.companyCents, 0);
+    assert.equal(financial.policy.channel, 'COUNTER_PIX');
     assert.ok(issued.ingressos.every(t => t.status === 'CANCELADO'));
-    const late = await counter.sale(seller.id, { ...input, key: randomUUID() });
+    const late = await counter.sale(seller.id, { ...input, key: randomUUID() }, true);
+    assert.equal((await db.pedidoIngressoV1.findUniqueOrThrow({ where: { id: late.id } })).financialPolicy.channel, 'TERMINAL_PIX');
     const lateIntent = await counter.pix(seller.id, late.chaveBalcao);
     await store.process(lateIntent.id);
     await counter.settle(seller.id, late.chaveBalcao, false);

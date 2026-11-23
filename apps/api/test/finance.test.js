@@ -9,9 +9,11 @@ import { PrismaClient } from "../generated/client/index.js";
 import {
   calculateTicketAllocation,
   recordTicketFinancial,
+  rulesForSettings,
   captureFinancialPolicy,
   DEFAULT_FINANCIAL_POLICY,
 } from "../src/lib/ticket-finance.js";
+import { financeSettingsSchema } from "../src/validators/finance.js";
 import {
   createFinanceStore,
   nextPayoutDate,
@@ -23,7 +25,24 @@ import { createApp } from "../src/http/app.js";
 import { inject } from "./helpers/inject.js";
 import { productImage } from "../src/validators/shop.js";
 import imageManifest from "../prisma/shop-demo-images.json" with { type: "json" };
+test("commission settings require a valid rate, unit and recipient for every channel", () => {
+  const schema = financeSettingsSchema.shape.channelRules;
+  const rules = rulesForSettings({ companyBps: 1350 });
+  assert.equal(rules.ONLINE.value, 1350);
+  assert.equal(rules.COUNTER_CASH.value, rules.ONLINE.value);
+  assert.equal(schema.safeParse(rules).success, true);
+  assert.equal(schema.safeParse({ ...rules, COUNTER_PIX: undefined }).success, false);
+  assert.equal(schema.safeParse({ ...rules, ONLINE: { ...rules.ONLINE, value: 10001 } }).success, false);
+  assert.equal(schema.safeParse({ ...rules, ONLINE: { ...rules.ONLINE, mode: "FIXED", value: 10001 } }).success, true);
+});
 test("ticket allocations conserve every cent across fees, fractional commissions and partial/full refunds", () => {
+  const fixed = { ...DEFAULT_FINANCIAL_POLICY, companyFixedCents: 150 };
+  const unit = { ...DEFAULT_FINANCIAL_POLICY, companyUnitCents: 150, saleQuantity: 3 };
+  assert.equal(calculateTicketAllocation(2000, 0, 0, unit).companyCents, 450);
+  assert.equal(calculateTicketAllocation(2000, 1950, 10, unit).companyCents, 40);
+  assert.equal(calculateTicketAllocation(2000, 0, 0, fixed).companyCents, 150);
+  assert.equal(calculateTicketAllocation(2000, 1950, 10, fixed).companyCents, 40);
+  assert.equal(calculateTicketAllocation(2000, 2000, 10, fixed).companyCents, 0);
   const net = calculateTicketAllocation(10000, 0, 99, DEFAULT_FINANCIAL_POLICY);
   assert.equal(net.companyCents, 990);
   assert.equal(net.clubCents, 8911);
@@ -451,7 +470,8 @@ test(
     await t.test(
       "legacy receipts remain separate until explicit audited adoption",
       async () => {
-        await receipt({ legacy: true, source: "MANUAL", fee: 0 });
+        await receipt({ legacy: true, source: "PROVIDER", fee: 0 });
+        const manual = await receipt({ legacy: true, source: "MANUAL", fee: 0 });
         const before = await store.summary();
         assert.equal(before.legacyCount, 1);
         const adopted = await store.adoptLegacy(
@@ -460,6 +480,9 @@ test(
         );
         assert.equal(adopted.adopted, 1);
         assert.equal((await store.summary()).legacyCount, 0);
+        assert.ok((await store.summary()).legacyManualSales.some(row => row.id === manual.payment.id));
+        await store.adoptManualSale(admin.id, { id: manual.payment.id, channel: "COUNTER_CASH", feeCents: 0, reason: "Conferido no fechamento de caixa" });
+        assert.ok((await db.ticketFinancial.findUniqueOrThrow({ where: { paymentId: manual.payment.id } })).heldByClub);
         assert.equal(
           await db.auditLog.count({
             where: { action: "LEGACY_TICKET_FINANCE_ADOPTED" },

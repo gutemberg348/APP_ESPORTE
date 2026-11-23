@@ -1,9 +1,13 @@
 import { financeService } from "../services/finance.service.js";
 import * as schema from "../validators/finance.js";
+import { rulesForSettings } from "../lib/ticket-finance.js";
 const query = (url) =>
   schema.financeQuerySchema.parse(Object.fromEntries(url.searchParams));
 export const financeController = {
-  settings: async () => ({ data: await financeService.settings() }),
+  settings: async () => {
+    const settings = await financeService.settings();
+    return { data: { ...settings, channelRules: rulesForSettings(settings) } };
+  },
   saveSettings: async ({ user, body }) => ({
     data: await financeService.saveSettings(
       user.id,
@@ -11,6 +15,9 @@ export const financeController = {
     ),
   }),
   summary: async () => ({ data: await financeService.summary() }),
+  adoptCounter: async ({ user, body }) => ({ data: await financeService.adoptCounterSale(user.id, schema.adoptCounterSchema.parse(body)) }),
+  adoptManual: async ({ user, body }) => ({ data: await financeService.adoptManualSale(user.id, schema.adoptManualSchema.parse(body)) }),
+  confirmFee: async ({ user, body }) => ({ data: await financeService.confirmFee(user.id, schema.confirmFeeSchema.parse(body)) }),
   receipts: async ({ url }) => ({
     data: await financeService.receipts(query(url)),
   }),

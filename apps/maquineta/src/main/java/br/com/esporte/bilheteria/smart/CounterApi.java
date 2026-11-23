@@ -27,7 +27,7 @@ final class CounterApi {
             c.setReadTimeout(18000);
             c.setRequestProperty("Accept", "application/json");
             if (!access.isEmpty()) c.setRequestProperty("Authorization", "Bearer " + access);
-            if (path.equals("/bilheteria/moderninha") || path.equals("/bilheteria/moderninha?includePix=true") || (path.equals("/bilheteria/vendas") && body != null && "PAGBANK".equals(body.optString("method"))))
+            if (path.equals("/bilheteria/moderninha") || path.equals("/bilheteria/moderninha?includePix=true") || (path.equals("/bilheteria/vendas") && body != null))
                 c.setRequestProperty("X-Terminal-Key", terminalKey);
             if (body != null) {
                 c.setRequestMethod("POST");

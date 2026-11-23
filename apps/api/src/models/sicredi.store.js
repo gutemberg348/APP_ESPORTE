@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { AppError } from '../lib/errors.js';
 import { serializable } from '../lib/business-rules.js';
 import { inventoryWhere, occupiedQuantity } from '../lib/ticket-rules.js';
-import { recordTicketFinancial } from '../lib/ticket-finance.js';
+import { recordCounterFinancial, recordTicketFinancial } from '../lib/ticket-finance.js';
 import { settleShopOrder, reverseShopOrder, shopOrderInclude } from '../lib/shop-inventory.js';
 import { pixCents, txidPattern, e2ePattern } from '../payments/sicredi/client.js';
 import { ticketGeneration, publicIntent } from '../payments/pix-contract.js';
@@ -125,6 +125,7 @@ export function createSicrediStore(db, { settings, api, now = () => new Date(), 
         const order = await tx.pedidoIngressoV1.findUniqueOrThrow({ where: { id: intent.counterOrderId }, include: { partida: { select: { status: true } } } });
         if (blocked) {
           await reverseCounterOrder(tx, order, refunds.total === intent.amountCents ? 'ESTORNADO' : refunds.total ? 'ESTORNADO_PARCIALMENTE' : 'CANCELADO');
+          await recordCounterFinancial(tx, order, { refundedCents: refunds.total, blocked: state !== 'REFUNDED' });
         } else if (state === 'RECEIVED' && !(order.statusPagamento === 'PAGO' && order.transacaoGatewayId === intent.providerReference)) {
           const payable = order.metodoBalcao === 'PIX' && order.statusPagamento === 'PENDENTE' && order.valorTotalCentavos === intent.amountCents &&
             !intent.cancelRequestedAt && new Date(received.horario) <= order.expiraEm && !['CANCELADA','ENCERRADA'].includes(order.partida.status);
@@ -191,6 +192,7 @@ export function createSicrediStore(db, { settings, api, now = () => new Date(), 
         if (intent.counterOrderId) {
           const order = await tx.pedidoIngressoV1.findUniqueOrThrow({ where: { id: intent.counterOrderId } });
           await reverseCounterOrder(tx, order, 'CANCELADO');
+          await recordCounterFinancial(tx, order, { refundedCents: intent.refundedCents, blocked: true });
         }
         if (intent.membershipOrderId) await reverseMembership(tx, intent);
         await audit(tx, actorId, 'SICREDI_REFUND_REQUESTED', id, { reason }); return { requested: true };

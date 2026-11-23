@@ -1,11 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { Platform } from 'react-native';
 import { portalPaths, webPortal } from './web-portals';
 
 export function useWebPortal() {
-  const [nativePortal, setNativePortal] = useState<keyof typeof portalPaths>('app');
   const browser = Platform.OS === 'web' && typeof window !== 'undefined';
-  const portal = browser ? webPortal(window.location.pathname) : nativePortal;
+  const portal = browser ? webPortal(window.location.pathname) : 'app';
   useEffect(() => {
     if (!browser || portal !== 'staff') return;
     const { pathname, search, hash } = window.location;
@@ -15,7 +14,6 @@ export function useWebPortal() {
   function navigate(next: keyof typeof portalPaths) {
     // A fresh document restores only the session belonging to the destination portal.
     if (browser) window.location.assign(portalPaths[next]);
-    else setNativePortal(next);
   }
   return { portal, navigate };
 }

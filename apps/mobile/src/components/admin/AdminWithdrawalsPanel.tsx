@@ -151,8 +151,9 @@ export function AdminWithdrawalsPanel({ refreshKey }: { refreshKey: number }) {
             value: summary.data ? money(summary.data.totalSentCents) : "—",
           },
           {
-            label: "Saldo do time",
+            label: "Saldo do acerto com o clube",
             value: summary.data ? money(summary.data.outstandingCents) : "—",
+            hint: "Já desconta os repasses e a comissão das vendas recebidas pelo clube",
           },
         ]}
       />
@@ -164,7 +165,7 @@ export function AdminWithdrawalsPanel({ refreshKey }: { refreshKey: number }) {
       {summary.data &&
         summary.data.pendingCents > summary.data.availableCents && (
           <AdminNotice tone="warning">
-            O saldo liberado caiu após os pedidos, por ajustes ou devoluções.
+            O saldo atual já não cobre todos os pedidos pendentes.
             {owner ? " Confira a cobertura antes de registrar o envio." : " Aguarde a conferência da empresa."}
           </AdminNotice>
         )}

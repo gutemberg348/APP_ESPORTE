@@ -701,6 +701,7 @@ export const ingressoV1Api = {
   emitirIngresso: (
     token: string,
     body: {
+      metodoBalcao?: 'CASH' | 'CARD' | 'PIX';
       partidaId: string;
       alocacaoId: string;
       loteId?: string;

@@ -407,6 +407,7 @@ export const ingressosV1QuerySchema = z
 
 export const ingressoV1EmitirSchema = z
   .object({
+    metodoBalcao: z.enum(['CASH', 'CARD', 'PIX']).optional(),
     partidaId: z.uuid(),
     alocacaoId: z.uuid(),
     loteId: z.uuid().optional(),

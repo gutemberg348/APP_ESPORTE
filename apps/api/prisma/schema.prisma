@@ -570,6 +570,7 @@ model TicketPayment {
 }
 
 model FinancialSettings {
+  channelRules      Json?
   id                String   @id @default("main")
   companyName       String   @default("Empresa operadora") @db.VarChar(100)
   companyBps        Int      @default(1000)
@@ -585,7 +586,10 @@ model FinancialSettings {
 
 model TicketFinancial {
   id              String                 @id @default(uuid()) @db.Uuid
-  paymentId       String                 @unique @db.Uuid
+  paymentId       String?                @unique @db.Uuid
+  counterOrderId  String?                @unique @db.Uuid
+  heldByClub      Boolean                @default(false)
+  counterOrder    PedidoIngressoV1?      @relation(fields: [counterOrderId], references: [id], onDelete: Restrict)
   policy          Json
   grossCents      Int
   refundedCents   Int                    @default(0)
@@ -597,7 +601,7 @@ model TicketFinancial {
   version         Int                    @default(0)
   createdAt       DateTime               @default(now())
   updatedAt       DateTime               @updatedAt
-  payment         TicketPayment          @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  payment         TicketPayment?         @relation(fields: [paymentId], references: [id], onDelete: Restrict)
   entries         TicketFinancialEntry[]
 
   @@index([blocked, feeSource])
@@ -1372,6 +1376,8 @@ model LoteIngressoPartidaV1 {
 }
 
 model PedidoIngressoV1 {
+  financialPolicy    Json?
+  financial          TicketFinancial?
   id                 String                    @id @default(uuid()) @db.Uuid
   usuarioId          String                    @db.Uuid
   partidaId          String                    @db.Uuid

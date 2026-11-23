@@ -27,8 +27,9 @@ export const ticketCounterController = {
   pix: async ({ user, url }) => ({ data: await counter.pix(user.id, counterSaleSchema.shape.key.parse(url.searchParams.get('key'))) }),
   sell: async ({ req, user, body }) => {
     const sale = counterSaleSchema.parse(body);
-    if (sale.method === 'PAGBANK') requireTerminalKey(env.PAGBANK_TERMINAL_TOKEN, req.get('X-Terminal-Key'));
-    return { data: publicOrder(await counter.sale(user.id, sale)) };
+    const terminalKey = req.get('X-Terminal-Key');
+    if (terminalKey || sale.method === 'PAGBANK') requireTerminalKey(env.PAGBANK_TERMINAL_TOKEN, terminalKey);
+    return { data: publicOrder(await counter.sale(user.id, sale, Boolean(terminalKey))) };
   },
   settle: async ({ user, body }) => {
     const { key, pay } = counterResolutionSchema.parse(body);
