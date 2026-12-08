@@ -15,7 +15,7 @@ export const adminModel = {
     const now = new Date();
     const clubMatch = { estadio: { tenant: { slug: env.TENANT_SLUG } } };
     const [users, matches, issued, pending, counterMatches, counterIssued, counterPending, upcomingCounterMatches] = await Promise.all([
-      db.user.count(),
+      db.user.count({ where: { accountDeletedAt: null } }),
       db.match.count({ where: { partidaV1Id: null } }),
       db.ticket.aggregate({ where: { deletedAt: null, status: { in: ['ISSUED', 'USED'] } }, _sum: { quantity: true, voidedQuantity: true } }),
       db.ticket.count({ where: { deletedAt: null, status: 'PENDING', expiresAt: { gt: now } } }),
@@ -80,7 +80,7 @@ export const adminModel = {
     return (await db.ticket.findMany({ where, include: { ...ticketInclude, user: { select: { id: true, name: true, email: true } } }, orderBy: { createdAt: 'desc' }, take: limit, skip: offset })).map((ticket) => toAdminTicket(ticket));
   },
   async users({ limit, offset, search }, actorRole) {
-    const where = { role: { in: ['USER', ...managedStaffRoles(actorRole)] }, ...(search ? { OR: [{ name: { contains: search, mode: 'insensitive' } }, { email: { contains: search, mode: 'insensitive' } }] } : {}) };
+    const where = { accountDeletedAt: null, role: { in: ['USER', ...managedStaffRoles(actorRole)] }, ...(search ? { OR: [{ name: { contains: search, mode: 'insensitive' } }, { email: { contains: search, mode: 'insensitive' } }] } : {}) };
     const users = await db.user.findMany({ where, include: { membership: { include: { plan: true } } }, orderBy: { createdAt: 'desc' }, take: limit, skip: offset });
     return users.map(toMember);
   },
@@ -94,7 +94,7 @@ export const adminModel = {
   },
   membership(actorId, { userId, planId, status, validUntil }) {
     return serializable(db, async (tx) => {
-      const target = await tx.user.findUnique({ where: { id: userId }, select: { role: true } });
+      const target = await tx.user.findUnique({ where: { id: userId }, select: { role: true, accountDeletedAt: true } });
       if (!target || !await tx.plan.findUnique({ where: { id: planId } })) throw new AppError(404, 'MEMBER_OR_PLAN_NOT_FOUND', 'Conta ou plano não encontrado.');
       const actor = await tx.user.findUnique({ where: { id: actorId }, select: { role: true, active: true } });
       assertManagedAccount(target, actor?.active ? actor.role : undefined);

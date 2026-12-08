@@ -1,5 +1,6 @@
 import { AppError } from './errors.js';
 export const shopOrderInclude = { items: true, payment: true, paymentIntent: { select: { id: true, state: true, cancelRequestedAt: true, refundRequestedAt: true } } };
+export const shopContactRemoved = { recipient: 'Conta excluída', phone: '', address: {}, notes: '', trackingUrl: '' };
 export const shopError = (code, message) => new AppError(409, code, message);
 export async function reservedStock(tx, variantId, now, excludeOrderId) {
   const result = await tx.shopOrderItem.aggregate({ where: { variantId, order: { status: 'PENDING', expiresAt: { gt: now }, ...(excludeOrderId ? { id: { not: excludeOrderId } } : {}) } }, _sum: { quantity: true } });
@@ -54,7 +55,8 @@ export async function applyShopRefund(tx, order, refunded, now, actorId, details
     }
     await tx.shopOrder.update({ where: { id: order.id }, data: { stockRestoredAt: now() } });
   }
-  await tx.shopOrder.update({ where: { id: order.id }, data: { status: full ? 'REFUNDED' : 'REFUND_REVIEW', version: { increment: 1 } } });
+  const scrub = full && await tx.user.count({ where: { id: order.userId, accountDeletedAt: { not: null } } });
+  await tx.shopOrder.update({ where: { id: order.id }, data: { status: full ? 'REFUNDED' : 'REFUND_REVIEW', version: { increment: 1 }, ...(scrub ? shopContactRemoved : {}) } });
   await tx.auditLog.create({ data: { actorId, action: 'SHOP_REFUND_UPDATED', entityId: order.id, details: { ...details, refundedCents: refunded } } });
 }
 export function publicShopOrder(order, now = new Date(), admin = false) {

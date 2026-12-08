@@ -1,9 +1,9 @@
 import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { copyFile, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, readdir, realpath, stat, unlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, parseEnv } from 'node:util';
 import { resetNativePathCache, withWindowsShortRoot } from './android-windows-paths.mjs';
@@ -43,6 +43,28 @@ export function resolveBuildSettings(sources, brands) {
 export function buildChildEnv(environment, publicEnv) {
   const clean = Object.fromEntries(Object.entries(environment).filter(([key]) => !key.startsWith('EXPO_PUBLIC_')));
   return { ...clean, ...publicEnv, NODE_ENV: 'production', EXPO_NO_DOTENV: '1', EXPO_NO_TELEMETRY: '1', CI: '1' };
+}
+export async function invalidateAndroidAutolinking(projectRoot, packageId) {
+  const cachePath = join(projectRoot, 'apps/mobile/android/build/generated/autolinking/autolinking.json');
+  let actual;
+  try { actual = await realpath(cachePath); }
+  catch (error) { if (error.code === 'ENOENT') return false; throw error; }
+
+  const expected = join(await realpath(projectRoot), relative(projectRoot, cachePath));
+  if (relative(expected, actual) !== '') {
+    throw new Error('O cache de autolinking aponta para outro local. Confira o caminho de apps/mobile/android/build.');
+  }
+
+  const raw = await readFile(actual, 'utf8');
+  let cachedPackage;
+  try { cachedPackage = JSON.parse(raw)?.project?.android?.packageName; }
+  catch (error) { if (!(error instanceof SyntaxError)) throw error; }
+  if (cachedPackage === packageId) return false;
+
+  // React Native's cache keys omit app.json and the generated Android namespace.
+  // A missing JSON makes Gradle rerun discovery and regenerate its Java sources.
+  await unlink(actual);
+  return true;
 }
 function run(command, args, { env, cwd = mobile, capture = false, stage } = {}) {
   const result = spawnSync(command, args, { cwd, env, stdio: capture ? 'pipe' : 'inherit', encoding: 'utf8', windowsHide: true });
@@ -141,12 +163,14 @@ async function main() {
   const app = JSON.parse(await readFile(join(mobile, 'app.json'), 'utf8')).expo;
   const env = buildChildEnv(process.env, config.publicEnv);
   const extension = values.aab ? 'aab' : 'apk';
-  const filename = `${brands[config.club].appName.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-release.${extension}`;
+  const filename = values.aab
+    ? `${app.android.package}.aab`
+    : `${brands[config.club].appName.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-release.${extension}`;
   const destination = join(root, 'dist/android', filename);
   const displayedDestination = join(process.env.LOCAL_APP_ORIGINAL_ROOT || root, 'dist/android', filename);
   const rnRoot = dirname(require.resolve('react-native/package.json'));
   const requirements = parseRequirements(await readFile(join(rnRoot, 'gradle/libs.versions.toml'), 'utf8'));
-  console.log(`App: ${brands[config.club].appName}\nAPI: ${config.publicEnv.EXPO_PUBLIC_API_URL}\nSaída: ${displayedDestination}`);
+  console.log(`App: ${brands[config.club].appName}\nPacote Android: ${app.android.package}\nAPI: ${config.publicEnv.EXPO_PUBLIC_API_URL}\nSaída: ${displayedDestination}`);
   if (values.plan) { console.log(`1. ${process.platform === 'win32' ? 'Criar atalho temporário com SUBST; limpar caches nativos se o caminho de build mudou. ' : ''}Conferir JDK/SDK/NDK.\n2. Preparar/reutilizar assinatura privada local.\n3. Gerar/atualizar apps/mobile/android com prebuild local, sem apagar a pasta.\n4. Gradle :app:${values.aab ? 'bundleRelease' : 'assembleRelease'}, sem iniciar Metro ou instalar no aparelho.\n5. ${values.aab ? 'Copiar AAB assinado' : 'Verificar assinatura e copiar APK'} para dist/android.\nNenhuma etapa de geração foi executada.`); return; }
   const tools = await toolchain(config.settings, env, requirements);
   if (values.setup) {
@@ -167,6 +191,9 @@ async function main() {
   const expoCli = require.resolve('expo/bin/cli');
   const template = join(dirname(require.resolve('expo/package.json')), 'template.tgz');
   run(process.execPath, [expoCli, 'prebuild', '--platform', 'android', '--no-install', '--no-clean', '--template', template, '--skip-dependency-update', Object.keys(pkg.dependencies).join(',')], { env: tools.env });
+  if (await invalidateAndroidAutolinking(root, app.android.package)) {
+    console.log(`Cache de autolinking invalidado para o pacote ${app.android.package}.`);
+  }
   const native = join(mobile, 'android');
   const gradleEnv = { ...tools.env, ORG_GRADLE_PROJECT_localAppStoreFile: signing.storeFile, ORG_GRADLE_PROJECT_localAppStorePassword: signing.storePassword, ORG_GRADLE_PROJECT_localAppKeyAlias: signing.keyAlias, ORG_GRADLE_PROJECT_localAppKeyPassword: signing.keyPassword };
   const task = values.aab ? ':app:bundleRelease' : ':app:assembleRelease';

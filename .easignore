@@ -1,0 +1,46 @@
+# EAS uses this root file instead of .gitignore.
+.git
+node_modules/
+.expo/
+dist/
+coverage/
+*.log
+.env
+.env.*
+!.env.example
+!.env.*.example
+/apps/api/generated/
+.npm-cache/
+.docker-local/
+.artifacts/
+/apps/mobile/android
+/apps/mobile/ios
+.DS_Store
+__pycache__/
+*.pyc
+
+# Signing credentials and private certificates.
+.secrets
+*.key
+*.cer
+*.pem
+*.csr
+*.pfx
+*.p12
+*.jks
+*.keystore
+*.p8
+*.mobileprovision
+credentials.json
+/ss.txt
+
+# Local Prisma agent skills may contain Windows junctions.
+/apps/api/.agents
+/apps/api/.claude
+/apps/api/.windsurf
+
+# Local outputs ignored by apps/maquineta/.gitignore.
+/apps/maquineta/**/.gradle/
+/apps/maquineta/**/.kotlin/
+/apps/maquineta/**/build/
+/apps/maquineta/**/local.properties

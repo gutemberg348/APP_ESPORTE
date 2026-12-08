@@ -49,6 +49,7 @@ model User {
   passwordHash            String
   role                    UserRole             @default(USER)
   active                  Boolean              @default(true)
+  accountDeletedAt        DateTime?
   avatar                  String?
   points                  Int                  @default(0)
   city                    String               @default("") @db.VarChar(60)
@@ -98,6 +99,7 @@ model SocialIdentity {
   id        String   @id @default(uuid()) @db.Uuid
   provider  String   @db.VarChar(16)
   subject   String   @db.VarChar(255)
+  appleRefreshTokenEncrypted String?
   userId    String   @db.Uuid
   createdAt DateTime @default(now())
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -115,11 +117,21 @@ model SocialAuthAttempt {
   challenge        String
   ticketHash       String?   @unique
   profile          Json?
+  appleRefreshTokenEncrypted String?
   claimedAt        DateTime?
   expiresAt        DateTime
   createdAt        DateTime  @default(now())
 
   @@index([expiresAt])
+}
+
+model AppleTokenRevocation {
+  id              String   @id @db.Uuid
+  payload         String
+  attempts        Int      @default(0)
+  nextAttemptAt   DateTime @default(now())
+
+  @@index([nextAttemptAt])
 }
 
 model PasswordResetToken {

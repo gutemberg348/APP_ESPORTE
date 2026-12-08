@@ -4,6 +4,7 @@ import { gateV1Controller } from '../controllers/gate-v1.controller.js';
 import { shopImageController } from '../controllers/shop-image.controller.js';
 import { settingsController } from '../controllers/settings.controller.js';
 import { authController } from '../controllers/auth.controller.js';
+import { privacyPolicy } from '../controllers/privacy.controller.js';
 import { socialAuthController } from '../controllers/social-auth.controller.js';
 import { memberController } from '../controllers/member.controller.js';
 import { clubController } from '../controllers/club.controller.js';
@@ -20,6 +21,7 @@ import { partnerController } from '../controllers/partner.controller.js';
 import { ingressoV1Controller } from '../controllers/ingresso-v1.controller.js';
 import { ticketCounterController as counter } from '../controllers/ticket-counter.controller.js';
 export const routes = [
+  { method: 'GET', path: '/v1/privacy', handler: privacyPolicy, binary: true },
   { method: 'GET', path: '/v1/bilheteria/moderninha', handler: counter.terminalQueue, private: true, ticketSeller: true },
   { method: 'POST', path: '/v1/bilheteria/moderninha', handler: counter.terminal, private: true, ticketSeller: true },
   { method: 'GET', path: '/v1/bilheteria/lotes', handler: counter.catalog, private: true, ticketSeller: true },
@@ -218,6 +220,7 @@ export const routes = [
   { method: 'POST', path: '/v1/auth/logout-all', handler: authController.logoutAll, private: true, staffSelf: true, body: false },
   { method: 'GET', path: '/v1/auth/sessions', handler: authController.sessions, private: true, staffSelf: true },
   { method: 'PUT', path: '/v1/auth/password', handler: authController.changePassword, private: true, staffSelf: true, authLimit: true },
+  { method: 'DELETE', path: '/v1/auth/account', handler: authController.deleteAccount, private: true, authLimit: true },
   { method: 'GET', path: '/v1/me', handler: memberController.profile, private: true, staffSelf: true },
   { method: 'PUT', path: '/v1/me/purchase-cpf', handler: memberController.purchaseCpf, private: true },
   { method: 'PATCH', path: '/v1/me', handler: memberController.update, private: true },

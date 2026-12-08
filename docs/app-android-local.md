@@ -42,11 +42,11 @@ A precedência é: `.env.production.example` → `apps/mobile/.env.production` �
 
 Os campos `EXPO_PUBLIC_*` aparecem no aplicativo compilado e devem conter apenas dados públicos. A chave Android e suas senhas são repassadas ao Gradle separadamente; nunca ficam nos argumentos de terminal nem nos campos públicos. Mudar API, clube ou tenant invalida o cache da tarefa de JavaScript para que o APK incorpore os novos valores. Uma mudança desses valores exige gerar e instalar outro APK.
 
-O nome exibido é Sócio Esporte. O identificador Android atual, `br.com.nacional.sociocanario`, é preservado para compatibilidade com a base existente. Para publicar uma identidade diferente, ajuste `android.package`, versões e links de forma planejada antes da primeira distribuição.
+O nome exibido é Sócio Esporte. O identificador Android `vl.esporte` é definido em `expo.android.package` no [app.json](../apps/mobile/app.json). O Android instala esse pacote separadamente dos APKs antigos com o identificador `br.com.nacional.sociocanario`.
 
 ## Assinatura e atualizações
 
-O script guarda a chave e suas credenciais em `.secrets/android/br.com.nacional.sociocanario/`, fora do Git e do contexto Docker. Faça backup privado dessa pasta. Ela contém a identidade que permite atualizar os APKs instalados. A chave fica fora de `android/` para sobreviver à geração do projeto nativo.
+Por padrão, o script guarda a chave e suas credenciais em `.secrets/android/vl.esporte/`, fora do Git e do contexto Docker. Faça backup privado dessa pasta. Ela contém a identidade que permite atualizar os APKs instalados. A chave fica fora de `android/` para sobreviver à geração do projeto nativo.
 
 Se já possui uma chave deste app, configure os quatro campos `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` e `ANDROID_KEY_PASSWORD` no arquivo local. O caminho pode ser absoluto ou relativo à raiz do repositório. Não use a chave de outro aplicativo por acidente. Uma instalação anterior assinada com outra chave não pode receber uma atualização assinada com a nova identidade.
 
@@ -69,7 +69,7 @@ npm run local:app -- --plan
 npm run local:app -- --aab
 ```
 
-O AAB é salvo em `dist/android/socio-esporte-release.aab`; para instalar diretamente em um aparelho, use o APK. Para publicar no Google Play, configure a chave de upload correspondente à conta e incremente `android.versionCode` no `apps/mobile/app.json`, além da versão do app, em cada nova publicação. As exigências da loja e a submissão são etapas separadas.
+O AAB para o Google Play é salvo em `dist/android/vl.esporte.aab`, com o nome derivado do identificador Android. Para instalar diretamente em um aparelho, use o APK. Nas versões seguintes da Play, mantenha a chave de upload registrada e aumente `expo.android.versionCode` no `apps/mobile/app.json`.
 
 ## Ferramentas
 

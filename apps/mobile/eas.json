@@ -1,0 +1,29 @@
+{
+  "cli": {
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "production": {
+      "distribution": "store",
+      "environment": "production",
+      "autoIncrement": true,
+      "env": {
+        "EXPO_NO_DOTENV": "1",
+        "EXPO_PUBLIC_API_URL": "https://api-esporte.testes-techcode.shop/v1",
+        "EXPO_PUBLIC_API_HOST_MODE": "configured",
+        "EXPO_PUBLIC_DEMO_MODE": "false",
+        "EXPO_PUBLIC_CLUB": "esporte",
+        "EXPO_PUBLIC_TENANT_SLUG": "nacional-patos"
+      },
+      "ios": {
+        "env": {
+          "IOS_RELEASE_VERSION": "1.0",
+          "IOS_XCODE_PROJECT_NAME": "SocioEsporte"
+        }
+      }
+    }
+  },
+  "submit": {
+    "production": {}
+  }
+}

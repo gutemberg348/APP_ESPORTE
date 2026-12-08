@@ -28,4 +28,7 @@ __pycache__/
 *.p12
 *.jks
 *.keystore
+*.p8
+*.mobileprovision
+credentials.json
 /ss.txt

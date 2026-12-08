@@ -20,7 +20,8 @@ export function validateSocialClaims(claims, nonce) {
 }
 export function createSocialAuth({ store, settings, fetcher = fetch, verify, now = () => new Date() }) {
   const keys = Object.fromEntries(Object.entries(definitions).map(([name, definition]) => [name, createRemoteJWKSet(new URL(definition.keys), { timeoutDuration: 8000 })]));
-  const enabled = provider => Boolean(settings.publicApiUrl && settings[provider]?.clientId && settings[provider]?.clientSecret);
+  const enabled = provider => Boolean(settings.publicApiUrl && settings[provider]?.clientId &&
+    (provider === 'apple' ? settings.apple.available() : settings.google.clientSecret));
   function callback(provider) { return `${settings.publicApiUrl.replace(/\/$/, '')}/v1/auth/social/${provider}/callback`; }
   const appReturn = (id, values) => {
     const url = new URL('nacional://auth/social');
@@ -50,7 +51,9 @@ export function createSocialAuth({ store, settings, fetcher = fetch, verify, now
       try {
         if (input.error === 'access_denied') return appReturn(attempt.id, { error: 'canceled' });
         if (!enabled(provider) || typeof input.code !== 'string' || !input.code || input.code.length > 4096) throw new Error('Invalid authorization');
-        const body = new URLSearchParams({ grant_type: 'authorization_code', code: input.code, redirect_uri: callback(provider), client_id: settings[provider].clientId, client_secret: settings[provider].clientSecret });
+        const config = settings[provider];
+        const clientSecret = provider === 'apple' ? await config.getClientSecret() : config.clientSecret;
+        const body = new URLSearchParams({ grant_type: 'authorization_code', code: input.code, redirect_uri: callback(provider), client_id: config.clientId, client_secret: clientSecret });
         if (provider === 'google') body.set('code_verifier', attempt.providerVerifier);
         const response = await fetcher(definitions[provider].token, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body, signal: AbortSignal.timeout(10000), redirect: 'error' });
         if (!response.ok) throw new Error('Provider rejected');
@@ -64,7 +67,11 @@ export function createSocialAuth({ store, settings, fetcher = fetch, verify, now
           try { const first = JSON.parse(input.user)?.name; const name = [first?.firstName, first?.lastName].filter(x => typeof x === 'string').join(' ').trim().slice(0, 100); if (name) profile.name = name; } catch { /* name is optional */ }
         }
         const ticket = random();
-        await store.complete(attempt.id, { profile, ticketHash: socialHash(ticket), expiresAt: new Date(now().getTime() + 60000) });
+        const refreshToken = result.refresh_token;
+        const appleRefreshTokenEncrypted = provider === 'apple' && typeof refreshToken === 'string' && refreshToken && refreshToken.length <= 8192
+          ? config.sealRefreshToken(refreshToken)
+          : undefined;
+        await store.complete(attempt.id, { profile, ticketHash: socialHash(ticket), expiresAt: new Date(now().getTime() + 60000), ...(appleRefreshTokenEncrypted && { appleRefreshTokenEncrypted }) });
         return appReturn(attempt.id, { ticket });
       } catch { return appReturn(attempt.id, { error: 'failed' }); }
     },

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { generateKeyPair, SignJWT, jwtVerify } from 'jose';
 import { PGlite } from '@electric-sql/pglite';
@@ -12,8 +12,14 @@ import { createSocialAuthModel } from '../src/models/social-auth.model.js';
 import { createAuthService } from '../src/services/auth-core.js';
 import { createApp } from '../src/http/app.js';
 import { inject } from './helpers/inject.js';
+import { createAppleSignIn, processAppleRevocation } from '../src/lib/apple-sign-in.js';
+import { deleteSupporterAccount } from '../src/models/account-deletion.store.js';
 
-const settings = { publicApiUrl: 'https://api.example.test', google: { clientId: 'google-client', clientSecret: 'private-google-secret' }, apple: { clientId: 'apple-service', clientSecret: 'private-apple-secret' } };
+const appleCredentials = {
+  clientId: 'apple-service', clientSecret: 'private-apple-secret', available: () => true,
+  getClientSecret: async () => 'private-apple-secret', sealRefreshToken: () => 'sealed-apple-refresh',
+};
+const settings = { publicApiUrl: 'https://api.example.test', google: { clientId: 'google-client', clientSecret: 'private-google-secret' }, apple: appleCredentials };
 const verifier = 'v'.repeat(64), challenge = socialHash(verifier);
 const silent = { info() {}, error() {} };
 
@@ -51,7 +57,7 @@ test('Google and Apple code flow validates signed ID tokens, state, issuer, audi
             .setIssuer(scenario === 'wrong-issuer' ? 'https://evil.test' : provider === 'google' ? 'https://accounts.google.com' : 'https://appleid.apple.com')
             .setAudience(scenario === 'wrong-audience' ? 'another-app' : settings[provider].clientId).sign(keys.privateKey);
           if (scenario === 'bad-signature') { const parts = token.split('.'); parts[2] = (parts[2][0] === 'A' ? 'B' : 'A') + parts[2].slice(1); token = parts.join('.'); }
-          return Response.json({ id_token: token, access_token: 'must-not-persist' });
+          return Response.json({ id_token: token, access_token: 'must-not-persist', refresh_token: 'raw-provider-refresh' });
         }, verify: (token, name, options) => jwtVerify(token, keys.publicKey, options),
       });
       const start = await service.start({ provider, challenge });
@@ -69,7 +75,8 @@ test('Google and Apple code flow validates signed ID tokens, state, issuer, audi
         assert.equal(socialHash(returned.searchParams.get('ticket')), completed.ticketHash);
         assert.equal(completed.profile.email, 'fan@example.test');
         assert.ok(completed.expiresAt - new Date() <= 60000);
-        assert.doesNotMatch(JSON.stringify(completed), /must-not-persist|private-google|private-apple|id_token/);
+        assert.equal(completed.appleRefreshTokenEncrypted, provider === 'apple' ? 'sealed-apple-refresh' : undefined);
+        assert.doesNotMatch(JSON.stringify(completed), /must-not-persist|raw-provider-refresh|private-google|private-apple|id_token/);
       } else {
         assert.equal(completed, undefined);
         assert.equal(returned.searchParams.get('error'), scenario === 'canceled' ? 'canceled' : 'failed');
@@ -128,10 +135,48 @@ test('social migration and atomic redemption preserve existing accounts and allo
   await assert.rejects(service.socialLogin(await ticket({ subject: 'attacker', email: existing.email, name: 'Other' })), { code: 'SOCIAL_EMAIL_EXISTS' });
   assert.equal((await db.user.findUnique({ where: { id: existing.id } })).passwordHash, 'keep');
   assert.equal(await db.socialIdentity.count(), 1);
-  await assert.rejects(service.socialLogin(await ticket(profile, 'apple')), { code: 'SOCIAL_EMAIL_EXISTS' });
+  await assert.rejects(service.socialLogin(await ticket(profile, 'apple', { appleRefreshTokenEncrypted: 'encrypted' })), { code: 'SOCIAL_EMAIL_EXISTS' });
   await assert.rejects(service.socialLogin(await ticket(profile, 'google', { expiresAt: new Date(Date.now() - 1000) })), { code: 'SOCIAL_TICKET_INVALID' });
   for (const changes of [{ active: false }, { active: true, role: 'ADMIN' }, { role: 'GATE' }, { role: 'CASHIER' }]) {
     await db.user.update({ where: { id: stored.id }, data: changes });
     await assert.rejects(service.socialLogin(await ticket(profile)), { code: 'SOCIAL_ACCOUNT_DENIED' });
   }
+  const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const config = {
+    APPLE_SERVICE_ID: 'vl.esporte.signin',
+    APPLE_REFRESH_TOKEN_SECRET: 'a'.repeat(64),
+    APPLE_SIGN_IN_TEAM_ID: 'T9WB6HHXKT',
+    APPLE_SIGN_IN_KEY_ID: 'APPLEKEY01',
+    APPLE_SIGN_IN_PRIVATE_KEY_BASE64: Buffer.from(privateKey.export({ type: 'pkcs8', format: 'pem' })).toString('base64'),
+  };
+  assert.equal(createAppleSignIn({ ...config, APPLE_REFRESH_TOKEN_SECRET: '' }).available(), false);
+  const revokeCalls = [];
+  const apple = createAppleSignIn(config, async (url, { body }) => {
+    assert.equal(url, 'https://appleid.apple.com/auth/revoke');
+    assert.equal(body.get('token_type_hint'), 'refresh_token');
+    assert.equal(body.get('client_id'), config.APPLE_SERVICE_ID);
+    const { payload, protectedHeader } = await jwtVerify(body.get('client_secret'), publicKey, {
+      issuer: config.APPLE_SIGN_IN_TEAM_ID, audience: 'https://appleid.apple.com', subject: config.APPLE_SERVICE_ID,
+    });
+    assert.equal(protectedHeader.kid, config.APPLE_SIGN_IN_KEY_ID);
+    assert.equal(payload.exp - payload.iat, 3600);
+    revokeCalls.push(body.get('token'));
+    return new Response(null, { status: revokeCalls.length === 1 ? 503 : 200 });
+  });
+  const appleProfile = { subject: 'apple-user', email: 'relay@example.test', name: 'Apple Fan' };
+  await assert.rejects(service.socialLogin(await ticket(appleProfile, 'apple')), { code: 'APPLE_SESSION_INCOMPLETE' });
+  const encrypted = apple.sealRefreshToken('apple-token-test');
+  const login = await service.socialLogin(await ticket(appleProfile, 'apple', { appleRefreshTokenEncrypted: encrypted }));
+  const session = await db.session.findFirstOrThrow({ where: { userId: login.member.id } });
+  await deleteSupporterAccount(db, { userId: login.member.id, sessionId: session.id });
+  assert.equal(await db.socialIdentity.count({ where: { userId: login.member.id } }), 0);
+  const queued = await db.appleTokenRevocation.findFirstOrThrow();
+  assert.equal(queued.payload, encrypted);
+  assert.doesNotMatch(queued.payload, /apple-token-test/);
+  assert.equal(await processAppleRevocation(db, apple), true);
+  assert.equal((await db.appleTokenRevocation.findFirstOrThrow()).attempts, 1);
+  assert.equal(await processAppleRevocation(db, apple), false);
+  assert.equal(await processAppleRevocation(db, apple, () => new Date(Date.now() + 120_000)), true);
+  assert.deepEqual(revokeCalls, ['apple-token-test', 'apple-token-test']);
+  assert.equal(await db.appleTokenRevocation.count(), 0);
 });

@@ -1,17 +1,24 @@
 {
   "expo": {
     "name": "Nacional • Sócio Canário",
-    "slug": "nacional-socio-canario",
+    "slug": "socio-esporte",
+    "owner": "guto086",
     "version": "0.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "scheme": "nacional",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "br.com.nacional.sociocanario"
+      "bundleIdentifier": "vl.esporte",
+      "entitlements": {
+        "com.apple.developer.applesignin": ["Default"]
+      },
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
-      "package": "br.com.nacional.sociocanario",
+      "package": "vl.esporte",
       "softwareKeyboardLayoutMode": "resize"
     },
     "web": {
@@ -30,6 +37,12 @@
       "expo-font",
       "expo-status-bar",
       "expo-sharing"
-    ]
+    ],
+    "extra": {
+      "clubId": "esporte",
+      "eas": {
+        "projectId": "817898fb-79f0-40a6-bb6f-fdbb0b3e2199"
+      }
+    }
   }
 }

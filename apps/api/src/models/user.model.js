@@ -4,5 +4,5 @@ export const userModel = {
   byEmail: (email) => db.user.findUnique({ where: { email }, include }),
   byId: (id) => db.user.findUnique({ where: { id }, include }),
   create: (data) => db.user.create({ data, include }),
-  update: (id, data) => db.user.update({ where: { id }, data, include }),
+  update: (id, data) => db.user.update({ where: { id, accountDeletedAt: null }, data, include }),
 };

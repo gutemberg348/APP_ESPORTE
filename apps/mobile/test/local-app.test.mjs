@@ -1,14 +1,52 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, rm, rmdir, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join, relative, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { resolveBuildSettings, buildChildEnv, parseRequirements, prepareSigning, verifyAndroidApk } from '../../../scripts/local-app.mjs';
+import { resolveBuildSettings, buildChildEnv, invalidateAndroidAutolinking, parseRequirements, prepareSigning, verifyAndroidApk } from '../../../scripts/local-app.mjs';
 
 const brands = { esporte: { appName: 'Sócio Esporte' }, nacional: { appName: 'Sócio Canário' } };
 const defaults = { EXPO_PUBLIC_API_URL: 'https://api-esporte.testes-techcode.shop/v1', EXPO_PUBLIC_CLUB: 'esporte', EXPO_PUBLIC_TENANT_SLUG: 'nacional-patos' };
+
+test('package changes invalidate the generated React Native config without removing native files', async t => {
+  const temporary = await mkdtemp(join(tmpdir(), 'nacional-autolinking-'));
+  t.after(async () => {
+    const target = resolve(temporary);
+    assert.ok(!relative(resolve(tmpdir()), target).startsWith('..') && basename(target).startsWith('nacional-autolinking-'));
+    await rm(target, { recursive: true, force: true });
+  });
+  const workspace = join(temporary, 'workspace');
+  const native = join(workspace, 'apps/mobile/android');
+  const generated = join(native, 'build/generated');
+  const cache = join(generated, 'autolinking/autolinking.json');
+  await mkdir(join(generated, 'autolinking'), { recursive: true });
+  const gradle = join(native, 'settings.gradle');
+  await writeFile(gradle, 'native config');
+
+  const config = packageName => JSON.stringify({ project: { android: { packageName } } });
+  assert.equal(await invalidateAndroidAutolinking(workspace, 'vl.esporte'), false);
+  await writeFile(cache, config('br.com.nacional.sociocanario'));
+  assert.equal(await invalidateAndroidAutolinking(workspace, 'vl.esporte'), true);
+  await assert.rejects(readFile(cache), { code: 'ENOENT' });
+  assert.equal(await readFile(gradle, 'utf8'), 'native config');
+
+  await writeFile(cache, config('vl.esporte'));
+  assert.equal(await invalidateAndroidAutolinking(workspace, 'vl.esporte'), false);
+  assert.equal(await readFile(cache, 'utf8'), config('vl.esporte'));
+  await writeFile(cache, '{');
+  assert.equal(await invalidateAndroidAutolinking(workspace, 'vl.esporte'), true);
+
+  const outside = join(temporary, 'outside');
+  await mkdir(outside);
+  const foreign = join(outside, 'autolinking.json');
+  await writeFile(foreign, config('other.app'));
+  await rmdir(join(generated, 'autolinking'));
+  await symlink(outside, join(generated, 'autolinking'), process.platform === 'win32' ? 'junction' : 'dir');
+  await assert.rejects(invalidateAndroidAutolinking(workspace, 'vl.esporte'), /outro local/);
+  assert.equal(await readFile(foreign, 'utf8'), config('other.app'));
+});
 
 test('APK verification passes Windows paths literally to Java and propagates verification failures', async t => {
   const temporary = await mkdtemp(join(tmpdir(), 'nacional-apk-verifier-'));
@@ -92,4 +130,9 @@ test('plan mode performs no key generation, native prebuild or Gradle invocation
   assert.match(result.stdout, /Nenhuma etapa de geração foi executada/);
   assert.match(result.stdout, /:app:assembleRelease/);
   assert.doesNotMatch(result.stdout, /BUILD SUCCESSFUL|Chave Android criada/);
+  const bundle = spawnSync(process.execPath, [fileURLToPath(new URL('../../../scripts/local-app.mjs', import.meta.url)), '--aab', '--plan'], { encoding: 'utf8', env: { ...process.env, ...defaults } });
+  assert.equal(bundle.status, 0, bundle.stderr);
+  assert.match(bundle.stdout, /Pacote Android: vl\.esporte/);
+  assert.match(bundle.stdout, /dist[\\/]android[\\/]vl\.esporte\.aab/);
+  assert.match(bundle.stdout, /:app:bundleRelease/);
 });

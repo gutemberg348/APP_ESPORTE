@@ -6,11 +6,13 @@ import { Page, Panel, Button, Title } from '../components/ui';
 import { Text, TextInput } from '../components/Typography';
 import { useTheme } from '../theme/ThemeProvider';
 import { useSession } from '../providers/SessionProvider';
-import { request } from '../services/api';
+import { ApiError, request } from '../services/api';
 import { messageOf } from '../utils/format';
+import { Sheet } from '../components/Sheet';
+import { PrivacyLink } from '../components/PrivacyLink';
 export function SecurityScreen({ onBack }: { onBack: () => void }) {
   const { colors } = useTheme();
-  const { token, demoMode, logoutAll, clearSession } = useSession();
+  const { token, member, demoMode, logoutAll, clearSession, signOut } = useSession();
   const [sessions, setSessions] = useState<AuthSession[]>([]);
   const [currentPassword, setCurrent] = useState('');
   const [password, setPassword] = useState('');
@@ -19,6 +21,9 @@ export function SecurityScreen({ onBack }: { onBack: () => void }) {
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [confirmLogout, setConfirmLogout] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  const [reauthenticate, setReauthenticate] = useState(false);
   const lock = useRef(false);
   const input = { padding: 14, backgroundColor: colors.soft, borderRadius: 12, color: colors.text, borderWidth: 1, borderColor: colors.border };
   async function refresh() {
@@ -37,6 +42,26 @@ export function SecurityScreen({ onBack }: { onBack: () => void }) {
     await request('/auth/password', { token, method: 'PUT', body: { currentPassword, newPassword: password } });
     await clearSession();
   }
+  async function deleteAccount() {
+    if (lock.current || !token) return;
+    lock.current = true;
+    setBusy(true);
+    setDeleteError('');
+    try {
+      if (reauthenticate) {
+        await signOut();
+        return;
+      }
+      await request('/auth/account', { token, method: 'DELETE', body: { confirm: true } });
+      await clearSession();
+    } catch (err) {
+      setReauthenticate(err instanceof ApiError && err.code === 'ACCOUNT_DELETE_REAUTH');
+      setDeleteError(messageOf(err));
+    } finally {
+      setBusy(false);
+      lock.current = false;
+    }
+  }
   return <Page refreshing={loading} onRefresh={() => void refresh()}>
     <Pressable accessibilityRole="button" onPress={onBack} style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 5 }}><ChevronLeft size={20} color={colors.muted} /><Text style={{ color: colors.muted, fontSize: 14 }}>Voltar</Text></Pressable>
     <Title title="Segurança" subtitle="Controle sua senha e suas sessões." action={<ShieldCheck color={colors.primary} size={28} />} />
@@ -45,6 +70,20 @@ export function SecurityScreen({ onBack }: { onBack: () => void }) {
       <Text heading style={{ color: colors.text, fontSize: 20, fontWeight: '700' }}>Sessões ativas</Text>{sessions.map((session) => <Panel key={session.id} style={{ gap: 8 }}><Text style={{ color: session.current ? colors.primary : colors.text, fontWeight: '700' }}>{session.current ? 'Esta sessão' : 'Outra sessão conectada'}</Text><Text style={{ color: colors.muted, fontSize: 14 }}>Conectada em {new Date(session.createdAt).toLocaleString('pt-BR')}</Text><Text style={{ color: colors.muted, fontSize: 14 }}>Válida até {new Date(session.expiresAt).toLocaleString('pt-BR')}</Text></Panel>)}
       {confirmLogout ? <Panel style={{ gap: 14 }}><Text style={{ color: colors.text }}>Encerrar todas as sessões, incluindo esta?</Text><Button secondary label="Manter conectado" disabled={busy} onPress={() => setConfirmLogout(false)} /><Button label="Confirmar saída de todos os dispositivos" loading={busy} onPress={() => void perform(logoutAll)} /></Panel> : <Button secondary label="Sair de todos os dispositivos" disabled={busy} onPress={() => setConfirmLogout(true)} />}
     </>}
+    <PrivacyLink />
+    {!demoMode && member?.role === 'USER' && <Pressable
+      accessibilityRole="button" disabled={busy} style={{ minHeight: 44, justifyContent: 'center' }}
+      onPress={() => { setDeleteError(''); setReauthenticate(false); setConfirmDelete(true); }}>
+      <Text style={{ color: colors.danger, fontWeight: '700' }}>Excluir minha conta</Text>
+    </Pressable>}
+    {confirmDelete && <Sheet visible title="Excluir minha conta" onClose={() => { if (!busy) setConfirmDelete(false); }}>
+      <Text style={{ color: colors.text }}>A exclusão é definitiva. Você perderá o acesso aos ingressos, à carteirinha, aos pedidos e aos pontos desta conta.</Text>
+      <Text style={{ color: colors.muted }}>Guarde as referências dos seus pedidos antes de confirmar. Pedidos pagos em andamento continuam sendo atendidos e os registros necessários de pagamento e entrega são mantidos.</Text>
+      {!!deleteError && <Text accessibilityRole="alert" style={{ color: colors.danger }}>{deleteError}</Text>}
+      <Button label="Manter minha conta" secondary disabled={busy} onPress={() => setConfirmDelete(false)} />
+      <Button label={reauthenticate ? 'Sair para entrar novamente' : 'Confirmar exclusão definitiva'} loading={busy} onPress={() => void deleteAccount()} />
+      {reauthenticate && <Text style={{ color: colors.muted }}>Depois de entrar, volte a Perfil → Segurança para concluir.</Text>}
+    </Sheet>}
     {!!error && <Text accessibilityRole="alert" style={{ color: colors.danger }}>{error}</Text>}
   </Page>;
 }

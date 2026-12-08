@@ -27,7 +27,7 @@ O script não foi executado remotamente pelo agente. A correção da VPS depende
 
 ## Login Google e Apple no aplicativo instalado
 
-Os botões usam o navegador seguro do aparelho, retornam a `nacional://auth/social` e recebem a mesma sessão JWT/refresh do login tradicional. Funcionam pelo fluxo web dos provedores, inclusive Apple no Android. O login por e-mail continua disponível; os botões sociais não são exibidos no painel administrativo, na portaria exclusiva ou na versão web nesta etapa.
+Os botões usam o navegador seguro do aparelho, retornam a `nacional://auth/social` e recebem a mesma sessão JWT/refresh do login tradicional. O app consulta a disponibilidade na API. No iOS, a opção Google aparece quando a alternativa Apple está habilitada. O login por e-mail continua disponível, inclusive no painel e na versão web.
 
 Preencha o `.env` **da raiz na VPS** (o Compose repassa somente à API). Para uma API executada diretamente por Node, use `apps/api/.env`:
 
@@ -36,7 +36,10 @@ SOCIAL_PUBLIC_API_URL=https://api-esporte.testes-techcode.shop
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
 APPLE_SERVICE_ID=
-APPLE_CLIENT_SECRET=
+APPLE_SIGN_IN_TEAM_ID=
+APPLE_SIGN_IN_KEY_ID=
+APPLE_SIGN_IN_PRIVATE_KEY_BASE64=
+APPLE_REFRESH_TOKEN_SECRET=
 ```
 
 Nenhuma credencial privada deve usar prefixo `EXPO_PUBLIC_`, ir para o app ou ser enviada por chat. Os campos estão nos dois `.env.example`. Provedor sem configuração retorna uma mensagem de indisponibilidade, sem simular login. `SOCIAL_PUBLIC_API_URL` é a origem pública HTTPS, sem `/v1`.
@@ -53,17 +56,31 @@ Preencha o Client ID e Client Secret no servidor. Durante o modo de testes do co
 
 ### Apple
 
-Configure Sign in with Apple em sua conta Apple Developer: App ID principal habilitado, Services ID associado, domínio e Return URL registrados. O campo `APPLE_SERVICE_ID` é esse **Services ID**, não o bundle ID do Android. Return URL:
+Em **Apple Developer → Certificates, Identifiers & Profiles**, use a equipe que publicou o app:
+
+1. Em **Identifiers → App IDs**, abra **Socio Esporte (`vl.esporte`)**, marque **Sign in with Apple** e salve como App ID principal.
+2. Crie um **Services ID** com o identificador `vl.esporte.signin`. Abra o identificador, habilite **Sign in with Apple** e configure o App ID principal `vl.esporte`. Informe `api-esporte.testes-techcode.shop` em **Domains and Subdomains** e o endereço abaixo em **Return URLs**.
+3. Em **Keys → +**, crie uma chave com a capacidade **Sign in with Apple** associada ao App ID principal. Anote o **Key ID** e baixe a chave `.p8`. A chave de App Store Connect usada pelo Expo Submit tem outra finalidade. [Configuração para web da Apple](https://developer.apple.com/help/account/capabilities/configure-sign-in-with-apple-for-the-web/)
 
 ```text
 https://api-esporte.testes-techcode.shop/v1/auth/social/apple/callback
 ```
 
-`APPLE_CLIENT_SECRET` é o JWT de cliente assinado com sua chave Apple (`.p8`), usando ES256, Key ID no `kid`, Team ID no `iss`, Services ID no `sub` e `https://appleid.apple.com` no `aud`. Ele tem validade limitada (máximo de seis meses); gere e substitua antes da expiração. A renovação desse segredo ainda é manual. O callback aceita o `form_post` da Apple e confere a identidade assinada. O e-mail de retransmissão privado Apple é aceito quando verificado. Referência: [autenticação com Apple](https://developer.apple.com/documentation/signinwithapple/authenticating-users-with-sign-in-with-apple).
+No `.env` da VPS, use `APPLE_SERVICE_ID=vl.esporte.signin`, o Team ID da equipe em `APPLE_SIGN_IN_TEAM_ID` e o ID da chave de login em `APPLE_SIGN_IN_KEY_ID`. No PowerShell, copie a chave em base64 para colar em `APPLE_SIGN_IN_PRIVATE_KEY_BASE64`.
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes('C:\caminho\AuthKey_SEUKEYID.p8')) | Set-Clipboard
+```
+
+Gere um segredo separado na VPS com `openssl rand -hex 32` e salve em `APPLE_REFRESH_TOKEN_SECRET`. Guarde-o junto dos outros segredos do servidor. A API usa essa chave para recuperar os tokens Apple criptografados para a revogação. Mantenha o segredo e o Services ID ao atualizar a aplicação.
+
+A API gera os JWTs ES256 da Apple sob demanda. Quem já usa um JWT de cliente pode manter `APPLE_CLIENT_SECRET` com prazo válido no lugar dos três campos de assinatura. A API ainda precisa de `APPLE_REFRESH_TOKEN_SECRET` para habilitar o Apple.
+
+Após atualizar a API, confira `GET /v1/auth/social/providers`. Para o build com os dois botões, confira `{"data":{"google":true,"apple":true}}` e teste no iPhone tanto o login Google quanto o Apple, inclusive com **Ocultar meu e-mail**. O callback recebe o `form_post` e confere a identidade assinada. [Autenticação com Apple](https://developer.apple.com/documentation/signinwithapple/authenticating-users-with-sign-in-with-apple)
 
 ### Atualizar a API e gerar o aplicativo
 
-Há uma migration aditiva, `20261116010000_social_auth`, para `SocialIdentity` e `SocialAuthAttempt`. Ela não altera nem exclui usuários existentes. O entrypoint da imagem aplica migrations antes de iniciar a API. Na VPS, após atualizar os arquivos e o `.env`:
+A migration `20261116010000_social_auth` cria as tabelas da autenticação social. A migration `20261208020000_apple_token_revocation` adiciona o armazenamento criptografado dos tokens da Apple e a fila de revogação. O entrypoint da imagem aplica as migrations antes de iniciar a API. Na VPS, após atualizar os arquivos e o `.env`:
 
 ```bash
 sudo docker compose up -d --build api web
@@ -71,6 +88,15 @@ sudo docker compose ps
 ```
 
 Esse comando pode interromper brevemente a API Esporte enquanto recria seu container; não administra o projeto Escala ou PM2. Nunca use `down -v` para atualizar.
+
+Com Google e Apple habilitados na API, gere o iOS no PowerShell a partir da raiz do projeto:
+
+```powershell
+cd apps/mobile
+npx.cmd --yes eas-cli@latest build --platform ios --profile production
+```
+
+Após a compilação, envie o novo build ao TestFlight com `npx.cmd --yes eas-cli@latest submit --platform ios --profile production --id ID_DO_NOVO_BUILD`. Teste os dois botões no iPhone antes de selecionar esse build para a revisão da App Store.
 
 No computador, as alterações do teclado e navegador de autenticação incluem bibliotecas nativas compatíveis com o SDK 58, portanto exigem **novo APK**:
 
@@ -84,7 +110,7 @@ Instale o novo APK sobre a versão atual, usando a mesma chave guardada em `.sec
 ## Proteções e limites
 
 - OAuth com código de autorização; Google usa PKCE no provedor. Ambos validam assinatura RS256 via JWKS oficial, issuer, audience, expiração, nonce e e-mail verificado.
-- `state` aleatório, vinculado ao provedor, consumido uma vez no banco e com prazo de dez minutos. Token do provedor não é persistido nem entregue ao app.
+- `state` aleatório, vinculado ao provedor, consumido uma vez no banco e com prazo de dez minutos. O refresh token da Apple fica criptografado na API e é usado apenas para revogar o acesso quando a conta é excluída. Falhas transitórias de revogação são tentadas novamente automaticamente. [Revogação de tokens](https://developer.apple.com/documentation/technotes/tn3194-handling-account-deletions-and-revoking-tokens-for-sign-in-with-apple)
 - Retorno ao app leva um ticket de uso único com 60 segundos de validade, protegido por uma prova SHA-256 mantida em memória pelo app. Um link interceptado sozinho não autentica.
 - Identidade usa o par provedor/subject. Um e-mail já cadastrado **não é vinculado automaticamente**; deve entrar com senha ou recuperação. Vincular Google/Apple a uma conta existente pelo perfil fica para outra etapa.
 - Novas contas sociais são somente torcedores `USER`. Contas inativas ou promovidas a funcionário/admin precisam do login por e-mail. Regras de ingressos, compras e associação não mudam.

@@ -22,15 +22,22 @@ export function createSocialAuthModel(client = db) {
       await tx.socialAuthAttempt.delete({ where: { id: attempt.id } });
       const profile = attempt.profile;
       const identity = await tx.socialIdentity.findUnique({ where: { provider_subject: { provider: attempt.provider, subject: profile.subject } } });
+      const appleRefreshTokenEncrypted = attempt.provider === 'apple' ? attempt.appleRefreshTokenEncrypted : null;
+      if (attempt.provider === 'apple' && !appleRefreshTokenEncrypted && !identity?.appleRefreshTokenEncrypted) {
+        throw new AppError(401, 'APPLE_SESSION_INCOMPLETE', 'A Apple não concluiu o acesso. Volte e tente entrar novamente.');
+      }
       let user = identity ? await tx.user.findUnique({ where: { id: identity.userId }, include: authUserInclude }) : null;
       if (!identity) {
         // Never auto-link an existing password/staff account merely by matching email.
         if (await tx.user.findUnique({ where: { email: profile.email } })) throw new AppError(409, 'SOCIAL_EMAIL_EXISTS', 'Este e-mail já possui uma conta. Entre com sua senha ou use Esqueci minha senha.');
         const referredById = await invitationOwner(tx, referralCode);
         user = await tx.user.create({ data: { name: profile.name, email: profile.email, passwordHash, role: 'USER', ...(referredById ? { referredById } : {}) }, include: authUserInclude });
-        await tx.socialIdentity.create({ data: { provider: attempt.provider, subject: profile.subject, userId: user.id } });
+        await tx.socialIdentity.create({ data: { provider: attempt.provider, subject: profile.subject, userId: user.id, appleRefreshTokenEncrypted } });
       }
       if (!user?.active || user.role !== 'USER') throw new AppError(403, 'SOCIAL_ACCOUNT_DENIED', 'Utilize o acesso por e-mail da sua conta ou fale com o suporte.');
+      if (identity && appleRefreshTokenEncrypted) {
+        await tx.socialIdentity.update({ where: { id: identity.id }, data: { appleRefreshTokenEncrypted } });
+      }
       const stored = await tx.session.create({ data: { ...session, userId: user.id, refreshTokens: { create: { tokenHash: session.tokenHash, expiresAt: session.expiresAt } } } });
       return { user, session: stored };
     }),

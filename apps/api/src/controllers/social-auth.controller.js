@@ -2,10 +2,11 @@ import { env } from '../config/env.js';
 import { authService } from '../services/auth.service.js';
 import { createSocialAuth, socialExchangeSchema, socialHash } from '../services/social-auth-core.js';
 import { socialAuthModel } from '../models/social-auth.model.js';
+import { appleSignIn } from '../services/apple-sign-in.service.js';
 const service = createSocialAuth({ store: socialAuthModel, settings: {
   publicApiUrl: env.SOCIAL_PUBLIC_API_URL,
   google: { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET },
-  apple: { clientId: env.APPLE_SERVICE_ID, clientSecret: env.APPLE_CLIENT_SECRET },
+  apple: appleSignIn,
 } });
 export const socialAuthController = {
   providers: async () => ({ data: service.providers() }),

@@ -5,9 +5,11 @@ import type { AuthResponse } from '@nacional/shared/types';
 import { request } from './api';
 import { readSocialCallback, socialRedirect, type SocialProvider } from './social-login-core';
 
+export const getSocialProviders = () => request<Record<SocialProvider, boolean>>('/auth/social/providers');
+
 export async function socialLogin(provider: SocialProvider, referralCode?: string): Promise<AuthResponse | null> {
   if (Platform.OS === 'web') throw new Error('O acesso com Google e Apple está disponível no aplicativo instalado. Neste navegador, entre com e-mail.');
-  const providers = await request<Record<SocialProvider, boolean>>('/auth/social/providers');
+  const providers = await getSocialProviders();
   if (!providers[provider]) throw new Error(`O acesso com ${provider === 'google' ? 'Google' : 'Apple'} ainda não foi ativado pelo clube. Você pode criar sua conta ou entrar com e-mail.`);
   // The app keeps the proof in memory. An intercepted deep link alone cannot create a session.
   const verifier = Array.from(await Crypto.getRandomBytesAsync(32), byte => byte.toString(16).padStart(2, '0')).join('');

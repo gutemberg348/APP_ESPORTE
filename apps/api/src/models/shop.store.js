@@ -2,7 +2,7 @@ import { readBusinessSettings } from '../lib/business-settings.js';
 import { createHash } from 'node:crypto';
 import { serializable } from '../lib/business-rules.js';
 import { AppError } from '../lib/errors.js';
-import { publicShopOrder, reservedStock, settleShopOrder, shopError, shopOrderInclude, applyShopRefund } from '../lib/shop-inventory.js';
+import { publicShopOrder, reservedStock, settleShopOrder, shopError, shopOrderInclude, applyShopRefund, shopContactRemoved } from '../lib/shop-inventory.js';
 import { requirePurchaseDocument } from './purchase-document.js';
 
 const hash = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -185,7 +185,13 @@ export function createShopStore(client, { now = () => new Date(), shipping, sett
         const next = { PAID: ['PREPARING', ...(order.deliveryMethod === 'PICKUP' ? ['READY'] : [])], PREPARING: order.deliveryMethod === 'PICKUP' ? ['READY'] : ['SHIPPED'], READY: ['DELIVERED'], SHIPPED: ['SHIPPED', 'DELIVERED'] };
         if (!next[order.status]?.includes(input.status)) throw shopError('SHOP_INVALID_TRANSITION', 'Essa etapa não está disponível para o pedido.');
         if (input.status === 'SHIPPED' && !input.trackingCode) throw shopError('SHOP_TRACKING_REQUIRED', 'Informe o código de rastreio para marcar como enviado.');
-        await tx.shopOrder.update({ where: { id: order.id }, data: { status: input.status, trackingCode: input.trackingCode || order.trackingCode, trackingUrl: input.trackingUrl || order.trackingUrl, notes: input.notes, ...(input.status === 'SHIPPED' && !order.shippedAt ? { shippedAt: now() } : {}), ...(input.status === 'DELIVERED' ? { deliveredAt: now() } : {}), version: { increment: 1 } } });
+        const delivered = input.status === 'DELIVERED';
+        const scrub = delivered && await tx.user.count({ where: { id: order.userId, accountDeletedAt: { not: null } } });
+        await tx.shopOrder.update({ where: { id: order.id }, data: {
+          status: input.status, trackingCode: input.trackingCode || order.trackingCode, trackingUrl: input.trackingUrl || order.trackingUrl, notes: input.notes,
+          ...(input.status === 'SHIPPED' && !order.shippedAt ? { shippedAt: now() } : {}),
+          ...(delivered ? { deliveredAt: now() } : {}), ...(scrub ? shopContactRemoved : {}), version: { increment: 1 },
+        } });
         await audit(tx, actorId, 'SHOP_ORDER_FULFILLED', order.id, { before: order.status, after: input.status, reason: input.reason }); return publicShopOrder(await tx.shopOrder.findUnique({ where: { id: order.id }, include: shopOrderInclude }), now(), true);
       });
     },
