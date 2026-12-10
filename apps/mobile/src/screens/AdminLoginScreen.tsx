@@ -1,3 +1,4 @@
+import { MAX_PASSWORD_LENGTH } from '@nacional/shared/forms';
 import React, { useRef, useState } from 'react';
 import { View, Keyboard, TextInput, StyleSheet, useWindowDimensions, ActivityIndicator } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
@@ -90,7 +91,7 @@ function AdminLoginPage({ onOpenApp, loading, bootError, onRetry }: Props) {
                 textContentType="username" maxLength={254} editable={!disabled} error={submitted ? emailError : undefined} returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => passwordInput.current?.focus()} />
               <AuthField ref={passwordInput} icon={LockKeyhole} label="Senha" value={password} onChangeText={setPassword} placeholder="Digite sua senha" password error={submitted ? passwordError : undefined}
                 autoCapitalize="none" autoCorrect={false} autoComplete="current-password" textContentType="password"
-                returnKeyType="go" maxLength={128} editable={!disabled} onSubmitEditing={() => void submit()} />
+                returnKeyType="go" maxLength={MAX_PASSWORD_LENGTH} editable={!disabled} onSubmitEditing={() => void submit()} />
               {canRememberStaff && <AdminToggle checkbox label="Manter conectado neste aparelho"
                 hint="Use em um aparelho da equipe." value={remember} onChange={setRemember} disabled={disabled} />}
               {!!error && <AdminNotice tone="error">{error}</AdminNotice>}

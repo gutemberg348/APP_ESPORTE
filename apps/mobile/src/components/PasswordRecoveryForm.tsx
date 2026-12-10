@@ -1,3 +1,4 @@
+import { MAX_PASSWORD_LENGTH } from '@nacional/shared/forms';
 import React, { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { Mail, LockKeyhole } from "lucide-react-native";
@@ -75,7 +76,7 @@ export function PasswordRecoveryForm({
     <View style={{ gap: 18 }}>
       <AdminNotice>
         {token
-          ? "Crie uma senha de 12 a 128 caracteres. As sessões anteriores serão encerradas."
+          ? `Crie uma senha de 12 a ${MAX_PASSWORD_LENGTH} caracteres. As sessões anteriores serão encerradas.`
           : "Informe o email da sua conta. Você receberá um link válido por alguns minutos para criar uma nova senha."}
       </AdminNotice>
       {!notice &&
@@ -91,7 +92,7 @@ export function PasswordRecoveryForm({
               textContentType="newPassword"
               autoCapitalize="none"
               autoCorrect={false}
-              maxLength={128}
+              maxLength={MAX_PASSWORD_LENGTH}
               editable={!busy}
               onSubmitEditing={() => void submit()}
             />

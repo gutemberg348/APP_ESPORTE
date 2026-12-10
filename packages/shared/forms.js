@@ -1,3 +1,5 @@
+export const MAX_PASSWORD_LENGTH = 1024;
+
 export const digits = (value, max = 30) => String(value ?? '').replace(/\D/g, '').slice(0, max);
 export function formatPostalCode(value) { return digits(value, 8).replace(/^(\d{5})(\d)/, '$1-$2'); }
 export function formatDocument(value) {

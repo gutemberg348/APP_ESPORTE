@@ -1,3 +1,4 @@
+export const MAX_PASSWORD_LENGTH: number;
 export type InputMask = 'money' | 'document' | 'phone' | 'postalCode' | 'integer' | 'contact';
 export function digits(value: unknown, max?: number): string;
 export function formatPostalCode(value: string): string;

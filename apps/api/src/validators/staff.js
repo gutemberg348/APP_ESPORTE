@@ -1,3 +1,4 @@
+import { MAX_PASSWORD_LENGTH } from '@nacional/shared/forms';
 import { z } from "zod";
 import { accountFields } from "./accounts.js";
 const role = z.enum(["ADMIN", "GATE", "CASHIER", "TICKET_SELLER"]);
@@ -9,7 +10,7 @@ export const employeeCreateSchema = z
     email,
     role: role.default("GATE"),
     contact: contact.default(""),
-    password: z.string().min(12).max(128),
+    password: z.string().min(12).max(MAX_PASSWORD_LENGTH),
   })
   .strict();
 export const employeeUpdateSchema = z
@@ -17,6 +18,7 @@ export const employeeUpdateSchema = z
     userId: z.uuid(),
     updatedAt: z.iso.datetime(),
     ...accountFields,
+    password: z.string().min(12).max(MAX_PASSWORD_LENGTH).optional(),
     role: role.optional(),
   })
   .strict()
@@ -25,7 +27,7 @@ export const employeeUpdateSchema = z
     "Informe ao menos um campo.",
   );
 export const employeePasswordSchema = z
-  .object({ userId: z.uuid(), password: z.string().min(12).max(128) })
+  .object({ userId: z.uuid(), password: z.string().min(12).max(MAX_PASSWORD_LENGTH) })
   .strict();
 export const employeeAssignmentsSchema = z
   .object({

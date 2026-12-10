@@ -1,3 +1,4 @@
+import { MAX_PASSWORD_LENGTH } from '@nacional/shared/forms';
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { db } from '../src/config/database.js';
@@ -13,7 +14,7 @@ try {
     console.log('O administrador geral já existe.');
   } else {
     const password = readFileSync(0, 'utf8').replace(/\r?\n$/, '');
-    if (password.length < 14 || password.length > 128) throw new Error('Use uma senha de 14 a 128 caracteres.');
+    if (password.length < 14 || password.length > MAX_PASSWORD_LENGTH) throw new Error(`Use uma senha de 14 a ${MAX_PASSWORD_LENGTH} caracteres.`);
     const passwordHash = await hashPassword(password);
     await db.$transaction(async (tx) => {
       const owner = await tx.user.create({ data: { ...account.data, passwordHash, role: 'OWNER' } });

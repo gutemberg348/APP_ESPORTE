@@ -1,3 +1,4 @@
+import { MAX_PASSWORD_LENGTH } from '@nacional/shared/forms';
 import React, { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import type { AdminAccount, Employee } from "@nacional/shared/types";
@@ -72,10 +73,11 @@ export function AdminAccountForm({
   }, [token, userId]);
   const staff = account?.role !== "USER",
     ownAccount = account?.id === member?.id;
+  const minimumPasswordLength = staff ? 12 : 10;
   async function save() {
     if (!token || !account || lock.current) return;
-    if (changePassword && (password.length < 12 || password.length > 128)) {
-      setError("Use de 12 a 128 caracteres na nova senha.");
+    if (changePassword && (password.length < minimumPasswordLength || password.length > MAX_PASSWORD_LENGTH)) {
+      setError(`Use de ${minimumPasswordLength} a ${MAX_PASSWORD_LENGTH} caracteres na nova senha.`);
       return;
     }
     lock.current = true;
@@ -227,9 +229,9 @@ export function AdminAccountForm({
                 autoCorrect={false}
                 autoComplete="new-password"
                 textContentType="newPassword"
-                maxLength={128}
+                maxLength={MAX_PASSWORD_LENGTH}
                 editable={!busy}
-                hint="De 12 a 128 caracteres. Use o olhinho para conferir a senha."
+                hint={`De ${minimumPasswordLength} a ${MAX_PASSWORD_LENGTH} caracteres. Use o olhinho para conferir a senha.`}
               />
             )}
             <AdminNotice>

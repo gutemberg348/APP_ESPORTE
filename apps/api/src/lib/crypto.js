@@ -1,3 +1,4 @@
+import { MAX_PASSWORD_LENGTH } from '@nacional/shared/forms';
 import { randomBytes, scrypt as scryptCallback, timingSafeEqual, createHash, createHmac } from 'node:crypto';
 import { promisify } from 'node:util';
 const scrypt = promisify(scryptCallback);
@@ -10,7 +11,7 @@ export async function hashPassword(password) {
   return `scrypt-v2:${salt}:${hash.toString('hex')}`;
 }
 export async function verifyPassword(password, encoded) {
-  if (typeof encoded !== 'string' || typeof password !== 'string' || password.length > 128) return false;
+  if (typeof encoded !== 'string' || typeof password !== 'string' || password.length > MAX_PASSWORD_LENGTH) return false;
   const [algorithm, salt, hash, extra] = encoded.split(':');
   if (!['scrypt', 'scrypt-v2'].includes(algorithm) || !/^[a-f0-9]{32}$/.test(salt ?? '') || !/^[a-f0-9]{128}$/.test(hash ?? '') || extra !== undefined) return false;
   const actual = await scrypt(password, salt, 64, algorithm === 'scrypt-v2' ? scryptOptions : {});

@@ -1,3 +1,4 @@
+import { MAX_PASSWORD_LENGTH } from '@nacional/shared/forms';
 import { z } from "zod";
 export const accountFields = {
   name: z.string().trim().min(2).max(100).optional(),
@@ -10,8 +11,8 @@ export const accountFields = {
   active: z.boolean().optional(),
   password: z
     .string()
-    .min(12, "Use pelo menos 12 caracteres na nova senha.")
-    .max(128)
+    .min(10, "Use pelo menos 10 caracteres na nova senha.")
+    .max(MAX_PASSWORD_LENGTH)
     .optional(),
 };
 export const accountDetailSchema = z.object({ userId: z.uuid() }).strict();

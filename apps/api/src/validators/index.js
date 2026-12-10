@@ -1,11 +1,12 @@
+import { MAX_PASSWORD_LENGTH } from '@nacional/shared/forms';
 import { z } from 'zod';
 const email = z.string().trim().toLowerCase().email().max(254);
-const password = z.string().min(10, 'Use pelo menos 10 caracteres.').max(128);
+const password = z.string().min(10, 'Use pelo menos 10 caracteres.').max(MAX_PASSWORD_LENGTH);
 const name = z.string().trim().min(2).max(100);
 export const registerSchema = z.object({ name, email, password, referralCode: z.uuid().optional() }).strict();
-export const loginSchema = z.object({ email, password: z.string().min(1).max(128), portal: z.enum(['APP', 'GATE', 'ADMIN', 'SELLER', 'FAN', 'STAFF', 'OWNER']).default('APP') }).strict();
+export const loginSchema = z.object({ email, password: z.string().min(1).max(MAX_PASSWORD_LENGTH), portal: z.enum(['APP', 'GATE', 'ADMIN', 'SELLER', 'FAN', 'STAFF', 'OWNER']).default('APP') }).strict();
 export const refreshSchema = z.object({ refreshToken: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).strict();
-export const changePasswordSchema = z.object({ currentPassword: z.string().min(1).max(128), newPassword: password }).strict();
+export const changePasswordSchema = z.object({ currentPassword: z.string().min(1).max(MAX_PASSWORD_LENGTH), newPassword: password }).strict();
 export const profileSchema = z.object({ name, city: z.string().trim().max(60).optional(), contact: z.string().trim().max(80).optional() }).strict();
 export const ticketSchema = z.object({ matchId: z.uuid(), sectorId: z.uuid(), quantity: z.number().int().min(1).max(4).default(1) }).strict();
 export const ticketPurchaseSchema = ticketSchema.extend({ expectedTotalCents: z.number().int().min(0).max(2147483647).optional() }).strict();

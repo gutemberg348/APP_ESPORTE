@@ -1,3 +1,4 @@
+import { MAX_PASSWORD_LENGTH } from '@nacional/shared/forms';
 import { z } from "zod";
 import { passwordRecoveryService as service } from "../services/password-recovery.service.js";
 const token = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
@@ -8,7 +9,7 @@ const requestSchema = z
   })
   .strict();
 const resetSchema = z
-  .object({ token, password: z.string().min(12).max(128) })
+  .object({ token, password: z.string().min(12).max(MAX_PASSWORD_LENGTH) })
   .strict();
 export const passwordRecoveryController = {
   request: async ({ body }) => ({

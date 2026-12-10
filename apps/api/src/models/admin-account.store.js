@@ -15,6 +15,7 @@ export async function updateAdminAccount(
   { userId, updatedAt, ...data },
   {
     employeeOnly = false,
+    passwordLength,
     include = membership,
     action = "ACCOUNT_UPDATED",
   } = {},
@@ -28,6 +29,9 @@ export async function updateAdminAccount(
   const actor = await tx.user.findUnique({ where: { id: actorId }, select: { role: true, active: true } });
   const actorRole = actor?.active ? actor.role : undefined;
   assertManagedAccount(old, actorRole);
+  if (old.role !== "USER" && passwordLength !== undefined && passwordLength < 12) {
+    throw new AppError(422, "VALIDATION_ERROR", "Use pelo menos 12 caracteres na nova senha.");
+  }
   if (data.role) assertManagedAccount({ role: data.role }, actorRole);
   if (updatedAt && old.updatedAt.toISOString() !== updatedAt)
     throw new AppError(
@@ -122,9 +126,9 @@ export function createAdminAccountStore(db) {
       assertManagedAccount(user, actorRole);
       return toAdminAccount(user);
     },
-    update: (actorId, input) =>
+    update: (actorId, input, passwordLength) =>
       serializable(db, async (tx) =>
-        toAdminAccount(await updateAdminAccount(tx, actorId, input)),
+        toAdminAccount(await updateAdminAccount(tx, actorId, input, { passwordLength })),
       ),
   };
 }

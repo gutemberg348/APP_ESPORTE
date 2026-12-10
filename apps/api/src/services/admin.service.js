@@ -30,7 +30,10 @@ export const adminService = {
   deleteSale: guard((actorId, input) => sales.remove(actorId, input)),
   users: guard((_, query, role) => adminModel.users(query, role)),
   userDetail: guard((_, { userId }, role) => accounts.detail(userId, role)),
-  updateUser: guard(async (actorId, { password, ...input }) => accounts.update(actorId, { ...input, ...(password !== undefined ? { passwordHash: await hashPassword(password) } : {}) })),
+  updateUser: guard(async (actorId, { password, ...input }) => {
+    if (password === undefined) return accounts.update(actorId, input);
+    return accounts.update(actorId, { ...input, passwordHash: await hashPassword(password) }, password.length);
+  }),
   plans: guard(() => adminModel.plans()), plan: guard(adminModel.plan),
   membership: guard(adminModel.membership), account: guard(adminModel.account),
   confirm: guard(async (actorId, input) => ({ ...await ticketModel.confirm(actorId, input), entryQr: null })),

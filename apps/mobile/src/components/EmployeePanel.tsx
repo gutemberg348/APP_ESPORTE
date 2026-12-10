@@ -1,3 +1,4 @@
+import { MAX_PASSWORD_LENGTH } from '@nacional/shared/forms';
 import React, { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import type { Employee, Match } from "@nacional/shared/types";
@@ -131,8 +132,8 @@ export function EmployeePanel({
     }
   }
   function savePassword(create: boolean) {
-    if (password.length < 12 || password.length > 128) {
-      setError("Use uma senha de 12 a 128 caracteres.");
+    if (password.length < 12 || password.length > MAX_PASSWORD_LENGTH) {
+      setError(`Use uma senha de 12 a ${MAX_PASSWORD_LENGTH} caracteres.`);
       return;
     }
     if (create && (name.trim().length < 2 || !email.trim())) {
@@ -432,7 +433,7 @@ export function EmployeePanel({
                   autoCapitalize="none"
                   autoCorrect={false}
                   textContentType="newPassword"
-                  maxLength={128}
+                  maxLength={MAX_PASSWORD_LENGTH}
                   editable={!busy}
                 />
               </AdminFormGrid>
