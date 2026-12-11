@@ -8,6 +8,7 @@ import { Mail, LockKeyhole, UserRound, ArrowLeft, AlertCircle, ChevronRight, Bad
 import Svg, { Path } from 'react-native-svg';
 import { Text } from '../components/Typography';
 import { AuthField } from '../components/AuthField';
+import { ThemeButton } from '../components/admin/AdminControls';
 import { Crest } from '../components/Crest';
 import { Button } from '../components/ui';
 import { useSession } from '../providers/SessionProvider';
@@ -80,6 +81,7 @@ export function LoginScreen({ onStaffLogin }: { onStaffLogin?: () => void }) {
         {registering && <Pressable onPress={toggleForm} disabled={locked} accessibilityRole="button" accessibilityLabel="Voltar para entrar" style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface, borderRadius: 14 }}><ArrowLeft color={colors.text} size={20} /></Pressable>}
         <Crest size={48} />
         <View style={{ flex: 1 }}><Text heading style={{ fontWeight: '800', color: colors.text, fontSize: 17, lineHeight: 24 }}>{club.programName}</Text><Text style={{ color: colors.muted, fontSize: 11, lineHeight: 17 }}>{club.name}</Text></View>
+        <ThemeButton />
       </View>
       {!registering && onStaffLogin && <Pressable accessibilityRole="button" accessibilityLabel="Acesso da equipe, portaria e bilheteria" disabled={locked} onPress={onStaffLogin}
         style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 14, backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, opacity: pressed ? 0.75 : 1 })}>

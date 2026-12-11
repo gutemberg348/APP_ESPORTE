@@ -3,10 +3,10 @@ import { FanBadges } from '../components/FanBadges';
 import { club } from '../config/club';
 import React, { useState } from 'react';
 import { View, Pressable } from 'react-native';
-import { Zap, Sparkles, Shield, Check, Info, ChevronRight, Flag, Camera, Shirt, Gift } from 'lucide-react-native';
+import { Zap, Sparkles, Shield, Check, Info, ChevronLeft, ChevronRight, Flag, Camera, Shirt, Gift } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import type { Reward } from '@nacional/shared/types';
-import { Page, Title, Panel, Button, DemoFooter } from '../components/ui';
+import { Page, Title, Panel, Button, DemoFooter, TextAction } from '../components/ui';
 import { Text, TextInput } from '../components/Typography';
 import { Sheet } from '../components/Sheet';
 import { Crest } from '../components/Crest';
@@ -14,7 +14,7 @@ import { useTheme } from '../theme/ThemeProvider';
 import { useClub } from '../providers/ClubProvider';
 import { useSession } from '../providers/SessionProvider';
 import { messageOf } from '../utils/format';
-export function FanZoneScreen({ onStadium, onFeature, initialTab = 'Jogar' }: { onStadium: () => void; onFeature: (name: string) => void; initialTab?: string }) {
+export function FanZoneScreen({ onBack, onStadium, onFeature, initialTab = 'Jogar' }: { onBack: () => void; onStadium: () => void; onFeature: (name: string) => void; initialTab?: string }) {
   const { colors, isDark, tone } = useTheme();
   const { predict, data, checkIn, redeem } = useClub();
   const { demoMode } = useSession();
@@ -37,6 +37,7 @@ export function FanZoneScreen({ onStadium, onFeature, initialTab = 'Jogar' }: { 
   const scoreStyle = { width: 72, height: 62, borderRadius: 15, borderWidth: 1, borderColor: colors.border, color: colors.text, backgroundColor: isDark ? '#0004' : '#fff', textAlign: 'center' as const, fontSize: 28 };
   const ranking = demoMode ? [...(engagement?.ranking.filter((row) => !row.you) || []), ...(data?.member.preferences.ranking ? [{ name: `${data.member.name.split(' ')[0]} · você`, points: data.member.points, you: true }] : [])].sort((a, b) => b.points - a.points) : engagement?.ranking || [];
   return <Page>
+    <TextAction label="Voltar" icon={ChevronLeft} onPress={onBack} />
     <Title title="Fan Zone" action={<Pressable accessibilityLabel="Como funcionam os pontos" onPress={() => onFeature('Pontos Zezito')} style={{ padding: 10 }}><Info size={22} color={colors.primary} /></Pressable>} />
     <Pressable accessibilityRole="button" onPress={onStadium}><LinearGradient colors={[tone('#113f2a'), tone('#07150e')]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={{ paddingVertical: 23, paddingHorizontal: 21, borderRadius: 24, borderWidth: 1, borderColor: tone('#69cf9859'), flexDirection: 'row', alignItems: 'center', gap: 18 }}><View style={{ flex: 1, gap: 6 }}><Text style={{ fontSize: 12, color: tone('#90e2b1'), letterSpacing: 0.9 }}>SHOW DA TORCIDA</Text><Text style={{ color: tone('#f4fff5'), fontSize: 20, lineHeight: 26, fontWeight: '700' }}>Modo Estádio</Text><Text style={{ color: tone('#bddbc7'), fontSize: 14 }}>{`Acenda as cores do ${club.shortName}.`}</Text></View><View style={{ width: 47, height: 47, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: tone('#4de69c19'), borderWidth: 1, borderColor: tone('#68d59b60') }}><Zap size={23} color={tone('#83e4ac')} /></View></LinearGradient></Pressable>
     <Panel style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderRadius: 19, backgroundColor: colors.soft, borderColor: isDark ? '#3b3c2b' : colors.border }}><View style={{ gap: 5 }}><Text style={{ color: colors.muted, fontSize: 14 }}>Pontos Zezito</Text><Text heading style={{ fontSize: 34, lineHeight: 41, color: isDark ? '#f5e3a7' : colors.gold, fontWeight: '800' }}>{data?.member.points.toLocaleString('pt-BR')} <Text style={{ color: colors.muted, fontSize: 14 }}>pts</Text></Text></View><View style={{ width: 48, height: 48, borderRadius: 14, backgroundColor: '#d6be6512', borderWidth: 1, borderColor: '#dec97430', alignItems: 'center', justifyContent: 'center' }}><Sparkles size={25} color={colors.gold} /></View></Panel>

@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { View, Pressable, Modal, ScrollView, ActivityIndicator, Switch, Platform, StyleSheet, useWindowDimensions, type TextInputProps } from 'react-native';
-import { CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Eye, EyeOff, Search, SlidersHorizontal, MoreHorizontal, X, type LucideIcon } from 'lucide-react-native';
+import { CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Eye, EyeOff, Moon, Search, SlidersHorizontal, MoreHorizontal, Sun, X, type LucideIcon } from 'lucide-react-native';
 import { Text, TextInput } from '../Typography';
 import { useTheme } from '../../theme/ThemeProvider';
 import { calendarMonth, calendarToday, calendarValue, displayCalendarValue, readCalendarValue, shiftCalendarMonth, type CalendarDate } from '../../utils/admin-calendar';
@@ -21,6 +21,17 @@ export function AdminButton({ label, onPress, disabled = false, loading = false,
     {!iconOnly && <Text style={{ color: ink, fontSize: size === 'large' ? 15 : 13, lineHeight: 20, fontWeight: '600', flexShrink: 1, textAlign: 'center' }}>{label}</Text>}
   </Pressable>;
 }
+
+export function ThemeButton({ iconOnly = true }: { iconOnly?: boolean }) {
+  const { isDark, toggle } = useTheme();
+  return <AdminButton
+    label={isDark ? 'Usar tema claro' : 'Usar tema escuro'}
+    icon={isDark ? Sun : Moon}
+    iconOnly={iconOnly}
+    onPress={toggle}
+  />;
+}
+
 const AdminGridContext = React.createContext(false);
 interface FieldShellProps extends React.PropsWithChildren {
   label: string; hint?: string; error?: string; required?: boolean; grow?: boolean;

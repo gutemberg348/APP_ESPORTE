@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AppState, View } from 'react-native';
+import { ActivityIndicator, AppState, View } from 'react-native';
 import { TicketSymbol, type TicketFormat } from './TicketPresentation';
 import type { TicketQr } from '@nacional/shared/types';
 import { useSession } from '../providers/SessionProvider';
@@ -7,8 +7,12 @@ import { useTheme } from '../theme/ThemeProvider';
 import { clubApi } from '../services/club';
 import { ApiError } from '../services/api';
 import { Text } from './Typography';
-import { Button } from './ui';
+import { AdminButton } from './admin/AdminControls';
 import { messageOf } from '../utils/format';
+
+const refreshBeforeExpiryMs = 18000;
+const retryDelayMs = 4000;
+
 export function LiveTicketQr({ ticketId, onUsed, format, width, height }: { ticketId: string; onUsed: () => void; format: TicketFormat; width: number; height: number }) {
   const { token, demoMode } = useSession();
   const { colors } = useTheme();
@@ -16,50 +20,78 @@ export function LiveTicketQr({ ticketId, onUsed, format, width, height }: { tick
   const [remaining, setRemaining] = useState(0);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [canRetry, setCanRetry] = useState(true);
   const retry = useRef<() => void>(() => {});
+  const accessToken = useRef(token); accessToken.current = token;
   const used = useRef(onUsed); used.current = onUsed;
+  const signedIn = Boolean(token);
   useEffect(() => {
-    if (demoMode || !token) return;
-    let alive = true, inFlight = false, foreground = !AppState.currentState || AppState.currentState === 'active', retryAt = 0;
-    let current: TicketQr | null = null, deadline = 0, receivedAt = 0;
+    if (demoMode || !signedIn) return;
+    let alive = true, inFlight = false, foreground = !AppState.currentState || AppState.currentState === 'active';
+    let foregroundVersion = 0, deadline = 0, refreshAt = 0, retryAt = 0, automaticRetry = true, terminal = false;
+    function clearCode() { deadline = 0; setQr(null); setRemaining(0); }
     async function renew(force = false) {
-      if (!alive || !foreground || inFlight || (!force && performance.now() < retryAt)) return;
-      inFlight = true; setBusy(true);
+      const currentToken = accessToken.current;
       const sentAt = performance.now();
+      if (!currentToken || !alive || !foreground || inFlight || terminal || sentAt < retryAt || (!force && sentAt < refreshAt)) return;
+      const version = foregroundVersion;
+      inFlight = true; setBusy(true); setError('');
       try {
-        const value = await clubApi.ticketQr(token!, ticketId);
-        if (!alive || !foreground) return;
-        current = value;
+        const value = await clubApi.ticketQr(currentToken, ticketId);
+        if (!alive || version !== foregroundVersion) return;
         // Duration comes from server timestamps so a wrong phone clock does
         // not extend the token's displayed validity. Server verifies expiry.
-        deadline = sentAt + Math.max(0, Date.parse(value.expiresAt) - Date.parse(value.serverTime) - 1500);
-        receivedAt = performance.now(); setQr(value); setError('');
-        setRemaining(Math.max(0, Math.floor((deadline - performance.now()) / 1000)));
+        const validUntil = sentAt + Date.parse(value.expiresAt) - Date.parse(value.serverTime) - 1500;
+        const receivedAt = performance.now();
+        const seconds = Math.floor((validUntil - receivedAt) / 1000);
+        if (!Number.isFinite(seconds) || seconds < 1) throw new ApiError(409, 'O código chegou vencido. Tente novamente.', 'TICKET_QR_EXPIRED');
+        deadline = validUntil;
+        refreshAt = Math.max(receivedAt + retryDelayMs, deadline - refreshBeforeExpiryMs);
+        retryAt = 0; automaticRetry = true;
+        setQr(value); setRemaining(seconds);
       } catch (err) {
-        if (!alive) return;
-        current = null; setQr(null); setError(messageOf(err)); retryAt = performance.now() + 10000;
-        if (err instanceof ApiError && err.code === 'INVALID_TICKET') used.current();
+        if (!alive || version !== foregroundVersion) return;
+        const now = performance.now();
+        const transient = !(err instanceof ApiError) || err.status === 0 || err.status >= 500 || err.code === 'TICKET_QR_EXPIRED';
+        const rateLimited = err instanceof ApiError && err.status === 429;
+        terminal = !transient && !rateLimited;
+        retryAt = rateLimited ? now + 60000 : 0;
+        refreshAt = transient && automaticRetry ? now + retryDelayMs : Infinity;
+        automaticRetry = false;
+        if (terminal || deadline <= now + 1000) clearCode();
+        setCanRetry(!terminal && !rateLimited);
+        setError(messageOf(err));
+        if (err instanceof ApiError && ['INVALID_TICKET', 'SALE_DELETED', 'TICKET_ALREADY_USED', 'TICKET_NOT_FOUND'].includes(err.code)) used.current();
       } finally { inFlight = false; if (alive) setBusy(false); }
     }
-    retry.current = () => { retryAt = 0; void renew(true); };
+    retry.current = () => { void renew(true); };
     function tick() {
       if (!alive || !foreground) return;
-      const seconds = Math.max(0, Math.floor((deadline - performance.now()) / 1000)); setRemaining(seconds);
-      if (!seconds) { current = null; setQr(null); }
-      if (!current || performance.now() - receivedAt >= 15000) void renew();
+      const now = performance.now();
+      if (deadline) {
+        const seconds = Math.floor((deadline - now) / 1000);
+        if (seconds > 0) setRemaining(seconds); else clearCode();
+      }
+      if (retryAt && now >= retryAt) { retryAt = 0; setCanRetry(true); }
+      void renew();
     }
     void renew(); const interval = setInterval(tick, 1000);
     const subscription = AppState.addEventListener('change', (state) => {
-      foreground = state === 'active'; current = null; deadline = 0; setQr(null); setRemaining(0);
-      if (foreground) { retryAt = 0; void renew(true); }
+      const active = state === 'active';
+      if (active === foreground) return;
+      foreground = active; foregroundVersion++; clearCode();
+      if (foreground && !terminal && !retryAt) { automaticRetry = true; refreshAt = 0; void renew(); }
     });
     return () => { alive = false; clearInterval(interval); subscription.remove(); retry.current = () => {}; };
-  }, [ticketId, token, demoMode]);
-  return <View style={{ alignItems: 'center', gap: 12 }}>
-    {qr && remaining > 0 ? <>
-      <TicketSymbol format={format} width={width} height={Math.max(1, height - 55)} qr={qr.qr} code={qr.code} />
+  }, [ticketId, signedIn, demoMode]);
+  return <View style={{ alignItems: 'center', width: '100%', paddingHorizontal: 8, gap: 10 }}>
+    {signedIn && qr && remaining > 0 && width > 16 && height > 0 ? <>
+      <TicketSymbol format={format} width={width - 16} height={Math.max(1, height - 55)} qr={qr.qr} code={qr.code} />
       <Text style={{ color: colors.text, textAlign: 'center' }}>Válido por {remaining}s · {qr.remainingQuantity} {qr.remainingQuantity === 1 ? 'entrada' : 'entradas'}</Text>
-    </> : <Text style={{ color: colors.muted, textAlign: 'center' }}>{error || 'Buscando seu ingresso…'}</Text>}
-    {!!error && <Button secondary label="Tentar novamente" loading={busy} onPress={() => retry.current()} />}
+    </> : <>
+      {busy && <ActivityIndicator color={colors.primary} />}
+      <Text accessibilityLiveRegion="polite" style={{ color: colors.muted, textAlign: 'center' }}>{error || 'Buscando seu ingresso…'}</Text>
+      {!!error && canRetry && <AdminButton label="Tentar novamente" onPress={() => retry.current()} />}
+    </>}
   </View>;
 }

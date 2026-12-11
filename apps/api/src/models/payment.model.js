@@ -28,9 +28,14 @@ export function createPaymentModel(db, { settings: env, gateway: paymentGateway,
 const paymentModel = {
   async wallet(userId, tenantSlug) {
     const tenant = await findTenant(db, tenantSlug);
-    const wallet = await ensureWallet(db, userId, tenant.id);
+    const where = { tenantId_userId: { tenantId: tenant.id, userId } };
+    let wallet = await db.cashWallet.findUnique({ where });
+    if (!wallet) {
+      await db.cashWallet.createMany({ data: { tenantId: tenant.id, userId, customerCode: customerCode() }, skipDuplicates: true });
+      wallet = await db.cashWallet.findUniqueOrThrow({ where });
+    }
     const [entries, charges] = await Promise.all([
-      db.cashEntry.findMany({ where: { walletId: wallet.id }, include: { charge: includeCharge }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 50 }),
+      db.cashEntry.findMany({ where: { walletId: wallet.id }, include: { charge: { select: { offer: { select: { merchant: { select: { name: true } } } } } } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 50 }),
       db.paymentCharge.findMany({ where: { walletId: wallet.id }, include: includeCharge, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 50 }),
     ]);
     return { wallet, tenant, entries, charges };

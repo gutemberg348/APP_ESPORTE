@@ -3,7 +3,7 @@ import { AppState, Platform, Pressable, View, useWindowDimensions } from 'react-
 import { ArrowRight, Banknote, ChevronRight, CreditCard, History, IdCard, LogOut, Minus, Plus, QrCode, RefreshCw, ShieldCheck, Ticket } from 'lucide-react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { validTaxId } from '@nacional/shared/forms';
-import { AdminButton, AdminField, AdminNotice, AdminSelect } from '../components/admin/AdminControls';
+import { AdminButton, AdminField, AdminNotice, AdminSelect, ThemeButton } from '../components/admin/AdminControls';
 import { Text } from '../components/Typography';
 import { Page, Panel, Title } from '../components/ui';
 import { PixCheckout } from '../components/PixCheckout';
@@ -132,6 +132,7 @@ export function TicketCounterScreen({ onBack }: { onBack?: () => void }) {
     <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 12, paddingBottom: 14, borderBottomWidth: 1, borderColor: colors.border }}>
       <View style={{ flex: 1, minWidth: 120 }}><Title title="Bilheteria" subtitle={member?.name} /></View>
       {onBack && <AdminButton label="Voltar ao painel" variant="ghost" disabled={busy} onPress={onBack} />}
+      <ThemeButton />
       <AdminButton label="Senha e sessões" icon={ShieldCheck} iconOnly={!wide} variant="ghost" disabled={busy} onPress={() => setSecurity(true)} />
       <AdminButton label="Sair" icon={LogOut} variant="ghost" disabled={busy} onPress={() => void run(signOut)} />
     </View>

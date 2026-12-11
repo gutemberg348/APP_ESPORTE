@@ -15,6 +15,7 @@ import { createTicketCheckoutStore } from '../src/models/ticket-checkout.store.j
 import { createPaymentModel } from '../src/models/payment.model.js';
 import { createPixQueries } from '../src/services/pix.service.js';
 import { assertTicketPaid } from '../src/lib/ticket-rules.js';
+import { toCashWallet } from '../src/lib/payment-serializers.js';
 import { AppError } from '../src/lib/errors.js';
 const clone = (value) => value ? structuredClone(value) : null;
 
@@ -214,6 +215,26 @@ test('Sicredi durable Pix saga with isolated PostgreSQL, refunds and legacy isol
     await assert.rejects(store.cashPix(user.id, randomUUID()), { code: 'SICREDI_SPLIT_UNAVAILABLE' });
     const model = createPaymentModel(db, { settings, gateway: {}, now: () => instant });
     assert.throws(() => model.createCharge(user.id, {}, 'CASHIER_QR'), { code: 'SICREDI_SPLIT_UNAVAILABLE' });
+
+    const tenant = await db.tenant.create({ data: { slug: 'cashback-history-test', name: 'Clube teste' } });
+    const [first, second] = await Promise.all([model.wallet(user.id, tenant.slug), model.wallet(user.id, tenant.slug)]);
+    assert.equal(first.wallet.id, second.wallet.id);
+    assert.equal(first.wallet.customerCode, second.wallet.customerCode);
+    assert.deepEqual(toCashWallet(first).entries, []);
+
+    const merchant = await db.merchant.create({ data: { slug: 'cashback-history-shop', name: 'Loja teste' } });
+    const offer = await db.merchantOffer.create({ data: { merchantId: merchant.id, tenantId: tenant.id, cashbackBps: 1000, commissionBps: 100 } });
+    const charge = await db.paymentCharge.create({ data: {
+      offerId: offer.id, creatorId: user.id, walletId: first.wallet.id, channel: 'CASHIER_QR', status: 'PAID',
+      requestKey: randomUUID(), claimCode: randomUUID(), grossCents: 1000, merchantCents: 890,
+      cashbackCents: 100, commissionCents: 10, provider: 'asaas', expiresAt: new Date(),
+    } });
+    await db.cashEntry.create({ data: { walletId: first.wallet.id, chargeId: charge.id, kind: 'CASHBACK', amountCents: 100, balanceAfterCents: 100 } });
+    await db.cashWallet.update({ where: { id: first.wallet.id }, data: { balanceCents: 100 } });
+    const wallet = toCashWallet(await model.wallet(user.id, tenant.slug));
+    assert.equal(wallet.availableCents, 100);
+    assert.equal(wallet.entries[0].merchant, merchant.name);
+    assert.equal(wallet.charges[0].id, charge.id);
   });
   await t.test('counter Pix is bank-only, idempotent on delivery and releases stock on refund or late payment', async () => {
     instant = new Date();

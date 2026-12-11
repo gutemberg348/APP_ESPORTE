@@ -5,7 +5,7 @@ import { LogOut, ShieldCheck } from 'lucide-react-native';
 import { Page, Title } from '../components/ui';
 import { Text } from '../components/Typography';
 import { GateV1Panel } from '../components/GateV1Panel';
-import { AdminButton } from '../components/admin/AdminControls';
+import { AdminButton, ThemeButton } from '../components/admin/AdminControls';
 import { SecurityScreen } from './SecurityScreen';
 import { useSession } from '../providers/SessionProvider';
 import { useTheme } from '../theme/ThemeProvider';
@@ -15,7 +15,7 @@ export function GateScreen() {
   const [security, setSecurity] = useState(false), [error, setError] = useState(''), [leaving, setLeaving] = useState(false);
   if (security) return <SecurityScreen onBack={() => setSecurity(false)} />;
   return <View style={{ flex: 1, alignSelf: 'center', width: '100%', maxWidth: 760 }}><Page compact keyboardAware>
-    <Title title="Portaria" subtitle={member?.name} />
+    <Title title="Portaria" subtitle={member?.name} action={<ThemeButton />} />
     <GateV1Panel key={member?.id} />
     <MembershipCardCheck />
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, justifyContent: 'space-between', borderTopWidth: 1, borderColor: colors.border, paddingTop: 10 }}>

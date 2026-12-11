@@ -3,6 +3,13 @@ import { AppError } from '../lib/errors.js';
 import { assertEntryContext, assertGateOpen, assertTicketPaid, assertAdmission } from '../lib/ticket-rules.js';
 import { ticketInclude, toTicket } from '../lib/ticket-serializers.js';
 const include = { ...ticketInclude, user: { select: { id: true, name: true, active: true } } };
+const entryFields = {
+  id: true, matchId: true, sectorId: true, status: true, entryVersion: true,
+  quantity: true, usedQuantity: true, priceCents: true, deletedAt: true,
+  user: { select: { active: true } },
+  payment: { select: { method: true, amountCents: true, refundedCents: true, confirmedById: true, reference: true } },
+  match: { select: { startsAt: true, entryEnabled: true, gateOpenAt: true, gateCloseAt: true } },
+};
 function view(ticket) { return { ...toTicket(ticket), holder: ticket.user.name, cpfFinal: ticket.purchaseDocument?.cpf.slice(-4) ?? null }; }
 function receipt(ticket, admission, duplicate) {
   return { ticket: view(ticket), duplicate, decision: duplicate ? 'ALREADY_RECORDED' : 'ALLOW', admission: { id: admission.id, quantity: admission.quantity, createdAt: admission.createdAt } };
@@ -13,7 +20,7 @@ function assertOperation(previous, actorId, claims, input) {
 export function createTicketEntryStore(client, { now = () => new Date(), authorize } = {}) {
   return {
     async ownedTicket(userId, ticketId) {
-      const ticket = await client.ticket.findFirst({ where: { id: ticketId, userId }, include });
+      const ticket = await client.ticket.findFirst({ where: { id: ticketId, userId }, select: entryFields });
       if (!ticket) throw new AppError(404, 'TICKET_NOT_FOUND', 'Ingresso não encontrado na sua conta.');
       assertTicketPaid(ticket); assertAdmission(ticket, 1);
       const gate = assertGateOpen(ticket.match, now());

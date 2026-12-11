@@ -5,10 +5,10 @@ import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import { ArrowLeft, ArrowRight, LockKeyhole, Mail, Moon, ScanLine, Sun, Ticket } from 'lucide-react-native';
+import { ArrowLeft, ArrowRight, LockKeyhole, Mail, ScanLine, Ticket } from 'lucide-react-native';
 import { Text } from '../components/Typography';
 import { Crest } from '../components/Crest';
-import { AdminButton, AdminNotice, AdminToggle } from '../components/admin/AdminControls';
+import { AdminButton, AdminNotice, AdminToggle, ThemeButton } from '../components/admin/AdminControls';
 import { AuthField } from '../components/AuthField';
 import { AdminThemeProvider } from '../theme/AdminThemeProvider';
 import { useTheme } from '../theme/ThemeProvider';
@@ -27,7 +27,7 @@ const stations = [
 ];
 export function AdminLoginScreen(props: Props) { return <AdminThemeProvider><AdminLoginPage {...props} /></AdminThemeProvider>; }
 function AdminLoginPage({ onOpenApp, loading, bootError, onRetry }: Props) {
-  const desktop = useWindowDimensions().width >= 820, { colors, isDark, toggle } = useTheme(), { signIn } = useSession();
+  const desktop = useWindowDimensions().width >= 820, { colors, isDark } = useTheme(), { signIn } = useSession();
   const emailInput = useRef<React.ComponentRef<typeof TextInput>>(null);
   const passwordInput = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [submitted, setSubmitted] = useState(false);
@@ -58,7 +58,7 @@ function AdminLoginPage({ onOpenApp, loading, bootError, onRetry }: Props) {
     <SafeAreaView style={{ flex: 1 }}>
       <View style={{ minHeight: 60, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: desktop ? 48 : 16 }}>
         <AdminButton label="Área do torcedor" icon={ArrowLeft} variant="ghost" disabled={busy} onPress={onOpenApp} />
-        <AdminButton label={isDark ? 'Usar tema claro' : 'Usar tema escuro'} icon={isDark ? Sun : Moon} iconOnly variant="ghost" onPress={toggle} />
+        <ThemeButton iconOnly={!desktop} />
       </View>
       <KeyboardAwareScrollView bottomOffset={20} keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, alignItems: 'center', justifyContent: desktop ? 'center' : 'flex-start', paddingHorizontal: desktop ? 32 : 16, paddingTop: 12, paddingBottom: 24 }}>
         <View style={[styles.card, { maxWidth: desktop ? 920 : 460, flexDirection: desktop ? 'row' : 'column', backgroundColor: colors.surface, borderColor: colors.border }]}>
