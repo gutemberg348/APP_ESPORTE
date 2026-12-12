@@ -1,7 +1,7 @@
 import type { Match } from '@nacional/shared/types';
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, View, Pressable } from 'react-native';
-import { CalendarDays, Eye, MapPin, Pencil, ScanLine, Ticket, Trash2 } from 'lucide-react-native';
+import { ArrowLeft, CalendarDays, Eye, MapPin, Pencil, ScanLine, Ticket, TicketX, Trash2 } from 'lucide-react-native';
 import { Button, Panel } from '../../ui';
 import { Text } from '../../Typography';
 import { Sheet } from '../../Sheet';
@@ -25,6 +25,7 @@ import {
   type StatusPartidaIngressoV1,
   type TemplateVendaIngressoV1,
 } from '../../../services/ingresso-v1';
+import { ApiError } from '../../../services/api';
 import { matchDate, messageOf, money } from '../../../utils/format';
 import { parseAmount } from '../../../utils/payments';
 import { formDate, parseClubDate } from '../../../utils/admin';
@@ -116,6 +117,7 @@ export function PartidasIngressoV1Panel({
   const [portariaAtiva, setPortariaAtiva] = useState(false), [portariaAbreEm, setPortariaAbreEm] = useState(''), [portariaFechaEm, setPortariaFechaEm] = useState('');
   const [alocacoesDraft, setAlocacoesDraft] = useState<AlocacaoDraft[]>([]);
   const [formError, setFormError] = useState('');
+  const [newMatchDate, setNewMatchDate] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<PartidaIngressoV1 | null>(null);
   const [detailId, setDetailId] = useState('');
   const detail = rows.find(row => row.id === detailId);
@@ -271,7 +273,13 @@ export function PartidasIngressoV1Panel({
     updateAlocacao(allocation.setorId, { lotes: allocation.lotes.map((lot, i) => i === index ? { ...lot, ...patch } : lot) });
   }
 
-  async function save() {
+  function dismissDateChange() {
+    setNewMatchDate(null);
+    setFormError('');
+  }
+
+  async function save(dateChangeAction?: 'KEEP' | 'CANCEL') {
+    if (busy || actionLock.current) return;
     if (!estadioId) {
       setFormError('Selecione o estádio da partida.');
       return;
@@ -291,6 +299,7 @@ export function PartidasIngressoV1Panel({
       return;
     }
 
+    actionLock.current = true;
     onBusy(true);
     setFormError('');
     try {
@@ -311,6 +320,7 @@ export function PartidasIngressoV1Panel({
           timeMandante: timeMandante.trim(),
           timeVisitante: timeVisitante.trim(),
           ...(dataPartida !== formDate(editing.dataPartida) ? { dataPartida: isoDate } : {}),
+          ...(dateChangeAction ? { dateChangeAction } : {}),
           status,
           vendasAtivas, ...salesWindow,
           portariaAtiva, portariaAbreEm: open, portariaFechaEm: close,
@@ -330,12 +340,20 @@ export function PartidasIngressoV1Panel({
         });
       }
       setModalOpen(false);
+      setNewMatchDate(null);
       await load();
       onSaved();
-      onNotice(editing ? 'Partida atualizada.' : 'Partida criada e setores alocados.');
+      onNotice(dateChangeAction === 'CANCEL'
+        ? 'Data atualizada e ingressos em aberto cancelados.'
+        : editing ? 'Partida atualizada.' : 'Partida criada e setores alocados.');
     } catch (error) {
-      setFormError(messageOf(error));
+      if (editing && error instanceof ApiError && error.code === 'MATCH_HAS_TICKETS') {
+        setNewMatchDate(isoDate);
+      } else {
+        setFormError(messageOf(error));
+      }
     } finally {
+      actionLock.current = false;
       onBusy(false);
     }
   }
@@ -456,9 +474,35 @@ export function PartidasIngressoV1Panel({
       {modalOpen && (
         <Sheet
           visible
-          title={editing ? 'Editar partida' : 'Cadastrar partida'}
-          onClose={busy ? () => {} : () => setModalOpen(false)}
+          title={newMatchDate ? 'Confirmar mudança de data' : editing ? 'Editar partida' : 'Cadastrar partida'}
+          closeDisabled={busy}
+          onClose={newMatchDate ? dismissDateChange : () => setModalOpen(false)}
         >
+          {newMatchDate && editing ? (
+            <>
+              <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12, padding: 16, borderRadius: 10, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background }}>
+                <CalendarDays size={22} color={colors.primary} />
+                <View style={{ flex: 1, gap: 5 }}>
+                  <Text style={{ color: colors.text, fontSize: 16, fontWeight: '700' }}>{editing.timeMandante} × {editing.timeVisitante}</Text>
+                  <Text style={{ color: colors.muted }}>Data atual · {matchDate(editing.dataPartida)}</Text>
+                  <Text style={{ color: colors.text, fontWeight: '600' }}>Nova data · {matchDate(newMatchDate)}</Text>
+                </View>
+              </View>
+              <Text style={{ color: colors.text }}>O que você quer fazer com os ingressos e reservas do app e da bilheteria?</Text>
+              <View style={{ gap: 7 }}>
+                <AdminButton label="Manter ingressos e mudar a data" icon={Ticket} primary disabled={busy} onPress={() => void save('KEEP')} />
+                <Text style={{ color: colors.muted, fontSize: 13 }}>Os ingressos valem na nova data e as reservas mantêm o prazo original.</Text>
+              </View>
+              <View style={{ gap: 7 }}>
+                <AdminButton label="Cancelar ingressos e mudar a data" icon={TicketX} variant="danger-outline" disabled={busy} onPress={() => void save('CANCEL')} />
+                <Text style={{ color: colors.muted, fontSize: 13 }}>Cancela reservas e ingressos ainda não usados. As entradas registradas e o histórico de pagamentos ficam guardados. Estornos de vendas pagas são tratados à parte.</Text>
+              </View>
+              {!!formError && <AdminNotice tone="error">{formError}</AdminNotice>}
+              {busy && <ActivityIndicator color={colors.primary} />}
+              <AdminButton label="Cancelar mudança e voltar" icon={ArrowLeft} disabled={busy} onPress={dismissDateChange} />
+            </>
+          ) : (
+            <>
           <AdminSection title="Dados do jogo e estádio">
             <AdminFormGrid>
               <AdminSelect
@@ -610,6 +654,8 @@ export function PartidasIngressoV1Panel({
 
           {!!formError && <AdminNotice tone="error">{formError}</AdminNotice>}
           <Button label="Salvar partida" loading={busy} onPress={() => void save()} />
+            </>
+          )}
         </Sheet>
       )}
 

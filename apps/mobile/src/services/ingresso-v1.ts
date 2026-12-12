@@ -662,6 +662,7 @@ export const ingressoV1Api = {
       timeMandante?: string;
       timeVisitante?: string;
       dataPartida?: string;
+      dateChangeAction?: 'KEEP' | 'CANCEL';
       inicioVendas?: string | null;
       fimVendas?: string | null;
       status?: StatusPartidaIngressoV1;

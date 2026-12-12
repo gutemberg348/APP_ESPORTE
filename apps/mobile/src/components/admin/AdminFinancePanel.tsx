@@ -14,6 +14,7 @@ import { withdrawalsApi } from "../../services/withdrawals";
 import { useSession } from "../../providers/SessionProvider";
 import { useTheme } from "../../theme/ThemeProvider";
 import { money } from "../../utils/format";
+import { weekdays as days } from "../../utils/admin";
 import { parseAmount } from "../../utils/payments";
 import { Text } from "../Typography";
 import { Panel } from "../ui";
@@ -32,15 +33,6 @@ import { PayoutAttachments } from "./PayoutAttachments";
 import { AdminTable, AdminBadge, useDesktopAdmin } from "./AdminLayout";
 import { ReportMetrics, useAdminReport } from "./AdminReportControls";
 import { useShopAction } from "./shop/useShopAction";
-const days = [
-  "Domingo",
-  "Segunda-feira",
-  "Terça-feira",
-  "Quarta-feira",
-  "Quinta-feira",
-  "Sexta-feira",
-  "Sábado",
-];
 const loadSummary = (token: string) => financeApi.summary(token);
 const loadWithdrawals = (token: string) => withdrawalsApi.summary(token);
 const alertFilters = { limit: "1", offset: "0" };
@@ -60,8 +52,10 @@ export function AdminPayoutAlert({
       <View style={{ gap: 9 }}>
         <Text>
           {owner
-            ? `${data.pendingCount} ${data.pendingCount === 1 ? "pedido de saque pendente" : "pedidos de saque pendentes"} · ${money(data.pendingCents)}`
-            : `${money(data.availableToRequestCents)} disponíveis para solicitar saque.`}
+            ? `${data.pendingCount} ${data.pendingCount === 1 ? "pedido de saque em análise" : "pedidos de saque em análise"} · ${money(data.pendingCents)}`
+            : data.canRequestToday === false
+              ? `${money(data.availableToRequestCents)} de saldo para o próximo dia de saque.`
+              : `${money(data.availableToRequestCents)} disponíveis para solicitar saque.`}
         </Text>
         <AdminButton label={owner ? "Ver pedidos de saque" : "Abrir saques"} onPress={onOpen} />
       </View>
@@ -151,6 +145,7 @@ export function AdminFinancePanel({
             ...channelIds.map(id => ({ label: channels[id], value: formatRule(config.channelRules[id]), hint: config.channelRules[id].recipient === "CLUB" ? "Clube recebe a venda" : "Empresa recebe a venda" })),
             { label: "Tarifa prevista por cobrança", value: `${percent(config.gatewayBps)}% + ${money(config.gatewayFixedCents)}` },
             { label: "Dia de repasse", value: days[config.payoutWeekday] ?? "—", hint: config.clubRecipient || undefined },
+            { label: "Dias para solicitar saque", value: config.withdrawalWeekdays?.length === days.length ? "Todos os dias" : "Dias definidos pela empresa", hint: days.filter((_, day) => config.withdrawalWeekdays?.includes(day)).join(", ") || undefined },
           ]} />
         ) : (
           <Text style={{ color: colors.muted }}>
@@ -230,12 +225,12 @@ export function AdminFinancePanel({
           {tab === "Resumo" ? (
             <Panel style={{ gap: 12 }}>
               <AdminNotice>
-                Pedidos de saque, envios realizados e comprovantes ficam na aba
+                Pedidos de saque, pagamentos realizados e comprovantes ficam na aba
                 Saques.
               </AdminNotice>
               <AdminButton
                 primary
-                label="Abrir saques e envios"
+                label="Abrir saques"
                 onPress={onOpenWithdrawals}
               />
             </Panel>
@@ -320,6 +315,7 @@ function FinanceSettingsForm({
     [gatewayPct, setGatewayPct] = useState(percent(settings.gatewayBps)),
     [fixed, setFixed] = useState(centsInput(settings.gatewayFixedCents)),
     [weekday, setWeekday] = useState(String(settings.payoutWeekday)),
+    [withdrawalWeekdays, setWithdrawalWeekdays] = useState(() => settings.withdrawalWeekdays ?? days.map((_, day) => day)),
     [recipient, setRecipient] = useState(settings.clubRecipient),
     [pix, setPix] = useState(settings.clubPixKey),
     { busy, error, run } = useShopAction();
@@ -423,12 +419,28 @@ function FinanceSettingsForm({
           transferências.
         </AdminNotice>
       </AdminSection>
+      <AdminSection title="Dias para o time solicitar saque" description="Selecione um ou mais dias da semana. O painel usa o horário de Patos (PB).">
+        <AdminFormGrid>
+          {days.map((label, day) => (
+            <AdminToggle
+              key={day}
+              checkbox
+              label={label}
+              value={withdrawalWeekdays.includes(day)}
+              disabled={busy}
+              onChange={(checked) => setWithdrawalWeekdays((current) => checked ? [...current, day] : current.filter((selectedDay) => selectedDay !== day))}
+            />
+          ))}
+        </AdminFormGrid>
+        {withdrawalWeekdays.length === 0 && <AdminNotice tone="warning">Selecione pelo menos um dia de saque.</AdminNotice>}
+      </AdminSection>
       {!!error && <AdminNotice tone="error">{error}</AdminNotice>}
       <AdminButton
         primary
         icon={Settings2}
         label="Salvar configurações financeiras"
         loading={busy}
+        disabled={withdrawalWeekdays.length === 0}
         onPress={() =>
           void run(async () => {
             const channelRules = Object.fromEntries(rules.map(rule => {
@@ -449,6 +461,7 @@ function FinanceSettingsForm({
               gatewayBps: bps(gatewayPct),
               gatewayFixedCents: parseAmount(fixed, true),
               payoutWeekday: Number(weekday),
+              withdrawalWeekdays: [...withdrawalWeekdays].sort((a, b) => a - b),
               clubRecipient: recipient,
               clubPixKey: pix,
             });

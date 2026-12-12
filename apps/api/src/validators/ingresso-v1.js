@@ -377,6 +377,7 @@ export const partidaV1UpdateSchema = z
     timeMandante: z.string().trim().min(2).max(120).optional(),
     timeVisitante: z.string().trim().min(2).max(120).optional(),
     dataPartida: z.string().trim().min(8).optional(),
+    dateChangeAction: z.enum(['KEEP', 'CANCEL']).optional(),
     inicioVendas: z.string().trim().nullable().optional(),
     fimVendas: z.string().trim().nullable().optional(),
     status: z.enum(['RASCUNHO', 'PUBLICADA', 'ESGOTADA', 'ENCERRADA', 'CANCELADA']).optional(),

@@ -46,9 +46,9 @@ export function WithdrawalCreateForm({
       onClose={busy ? () => {} : onClose}
     >
       <AdminNotice>
-        Saldo livre para novos pedidos: {money(expectedAvailable)}. O pedido
-        fica pendente até registrar a transferência realizada.
+        Saldo disponível de {money(expectedAvailable)}. O valor solicitado fica reservado enquanto o pedido está em análise.
       </AdminNotice>
+      {summary.canRequestToday === false && <AdminNotice tone="warning">Hoje os pedidos de saque estão fechados. Confira o próximo dia na tela de Saques.</AdminNotice>}
       <AdminField
         label="Valor solicitado"
         prefix="R$"
@@ -85,9 +85,9 @@ export function WithdrawalCreateForm({
       {!!error && <AdminNotice tone="error">{error}</AdminNotice>}
       <AdminButton
         primary
-        label="Criar pedido pendente"
+        label="Enviar pedido para análise"
         loading={busy}
-        disabled={recipient.trim().length < 2 || !amount}
+        disabled={summary.canRequestToday === false || recipient.trim().length < 2 || !amount}
         onPress={() =>
           void run(async () => {
             await withdrawalsApi.create(token!, {
@@ -127,17 +127,15 @@ export function WithdrawalSendForm({
   return (
     <Sheet
       visible
-      title="Registrar envio realizado"
+      title="Marcar saque como pago"
       onClose={busy ? () => {} : onClose}
     >
       <AdminNotice tone="warning">
-        Confirme somente depois de transferir {money(withdrawal.amountCents)}{" "}
-        para {withdrawal.recipient}. O registro reduz o saldo do time e não
-        envia Pix automaticamente.
+        Faça a transferência de {money(withdrawal.amountCents)} para {withdrawal.recipient} pelo seu banco. Depois, registre o pagamento aqui para atualizar o saldo do time.
       </AdminNotice>
       {!!withdrawal.pixKey && (
         <AdminNotice>
-          Destino informado no pedido: {withdrawal.pixKey}
+          Destino informado no pedido · {withdrawal.pixKey}
         </AdminNotice>
       )}
       <AdminField
@@ -149,13 +147,13 @@ export function WithdrawalSendForm({
         required
       />
       <AdminDateTimeField
-        label="Data e hora do envio"
+        label="Data e hora do pagamento"
         value={date}
         onChange={setDate}
         disabled={busy}
       />
       <AdminField
-        label="Observações do envio"
+        label="Observações do pagamento"
         value={notes}
         onChange={setNotes}
         maxLength={1000}
@@ -173,7 +171,7 @@ export function WithdrawalSendForm({
       {!!error && <AdminNotice tone="error">{error}</AdminNotice>}
       <AdminButton
         primary
-        label="Confirmar envio e baixar saldo"
+        label="Confirmar pagamento"
         loading={busy}
         disabled={!verified || reference.trim().length < 5}
         onPress={() =>

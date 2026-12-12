@@ -590,6 +590,7 @@ model FinancialSettings {
   gatewayBps        Int      @default(0)
   gatewayFixedCents Int      @default(0)
   payoutWeekday     Int      @default(5)
+  withdrawalWeekdays Int[]  @default([0, 1, 2, 3, 4, 5, 6])
   clubRecipient     String   @default("") @db.VarChar(200)
   clubPixKey        String   @default("") @db.VarChar(200)
   version           Int      @default(0)

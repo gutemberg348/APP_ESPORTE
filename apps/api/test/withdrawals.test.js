@@ -15,6 +15,7 @@ import {
 } from "../src/lib/ticket-finance.js";
 import { decodePayoutAttachment } from "../src/lib/payout-attachments.js";
 import * as schemas from "../src/validators/withdrawals.js";
+import { financeSettingsSchema } from "../src/validators/finance.js";
 import { createApp } from "../src/http/app.js";
 import { routes } from "../src/routes/index.js";
 import { inject } from "./helpers/inject.js";
@@ -229,6 +230,44 @@ test(
       notes: "Envio teste",
       transferVerified: true,
       requestKey: randomUUID(),
+    });
+    await t.test("the company sets request days and the club follows the Patos date, while existing requests can still be retried and resolved", async () => {
+      const config = await finance.settings();
+      const settingsInput = {
+        version: config.version, companyName: config.companyName,
+        companyBps: config.companyBps, commissionBase: config.commissionBase,
+        gatewayBps: config.gatewayBps, gatewayFixedCents: config.gatewayFixedCents,
+        payoutWeekday: config.payoutWeekday, clubRecipient: config.clubRecipient,
+        clubPixKey: config.clubPixKey,
+      };
+      const originalDays = [0, 1, 2, 3, 4, 5, 6];
+      assert.deepEqual((await store.summary()).withdrawalWeekdays, originalDays);
+      assert.equal((await store.summary()).canRequestToday, true);
+      for (const invalid of [[], [2, 2], [7]]) {
+        assert.equal(financeSettingsSchema.safeParse({ ...settingsInput, withdrawalWeekdays: invalid }).success, false);
+      }
+      const saved = await finance.saveSettings(owner.id, financeSettingsSchema.parse({ ...settingsInput, withdrawalWeekdays: [2, 4] }));
+      try {
+        let instant = new Date("2026-12-15T02:59:59Z"); // Monday night in Patos, Tuesday in UTC.
+        const scheduled = createWithdrawalStore(db, { now: () => instant });
+        const before = await scheduled.summary();
+        assert.equal(before.canRequestToday, false);
+        assert.equal(before.nextRequestDate, "2026-12-15");
+        const input = await requestBody(1000);
+        await assert.rejects(scheduled.create(admin.id, input), { code: "WITHDRAWAL_DAY_CLOSED" });
+
+        instant = new Date("2026-12-15T03:00:00Z");
+        assert.equal((await scheduled.summary()).canRequestToday, true);
+        const row = await scheduled.create(admin.id, input);
+
+        instant = new Date("2026-12-16T03:00:00Z");
+        assert.equal((await scheduled.summary()).nextRequestDate, "2026-12-17");
+        assert.equal((await scheduled.create(admin.id, input)).id, row.id);
+        const canceled = await scheduled.cancel(owner.id, { id: row.id, version: row.version, reason: "Teste fora dos dias de saque" });
+        assert.equal(canceled.status, "CANCELED");
+      } finally {
+        await finance.saveSettings(owner.id, { ...settingsInput, version: saved.version, withdrawalWeekdays: originalDays });
+      }
     });
     let first, sent;
     await t.test(

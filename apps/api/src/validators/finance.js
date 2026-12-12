@@ -19,6 +19,8 @@ export const financeSettingsSchema = z
     gatewayBps: z.number().int().min(0).max(10000),
     gatewayFixedCents: money,
     payoutWeekday: z.number().int().min(0).max(6),
+    withdrawalWeekdays: z.array(z.number().int().min(0).max(6)).min(1).max(7)
+      .refine((days) => new Set(days).size === days.length, "Selecione cada dia de saque uma vez.").optional(),
     clubRecipient: z.string().trim().max(200),
     clubPixKey: z.string().trim().max(200),
   })

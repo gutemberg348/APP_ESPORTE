@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
-import { serializable } from "../lib/business-rules.js";
+import { clubDay, serializable } from "../lib/business-rules.js";
 import { AppError } from "../lib/errors.js";
 import { createFinanceStore } from "./finance.store.js";
 import { decodePayoutAttachment } from "../lib/payout-attachments.js";
 const fail = (code, message) => new AppError(409, code, message);
+const everyWeekday = [0, 1, 2, 3, 4, 5, 6];
 const actor = { select: { name: true, email: true } };
 const attachmentSelect = {
   id: true,
@@ -39,12 +40,24 @@ export function createWithdrawalStore(db, { now = () => new Date() } = {}) {
     });
   }
   async function summary(tx) {
-    const [balance, held] = await Promise.all([
+    const [balance, held, settings] = await Promise.all([
       finance.balancesInTransaction(tx),
       pending(tx),
+      tx.financialSettings.findUnique({ where: { id: "main" }, select: { withdrawalWeekdays: true } }),
     ]);
+    const withdrawalWeekdays = settings?.withdrawalWeekdays ?? everyWeekday;
+    const date = new Date(`${clubDay(now())}T00:00:00Z`);
+    const weekday = date.getUTCDay();
+    const canRequestToday = withdrawalWeekdays.includes(weekday);
+    if (!canRequestToday) {
+      const daysUntilOpening = Math.min(...withdrawalWeekdays.map((day) => (day + 7 - weekday) % 7));
+      date.setUTCDate(date.getUTCDate() + daysUntilOpening);
+    }
     return {
       ...balance,
+      withdrawalWeekdays,
+      canRequestToday,
+      nextRequestDate: canRequestToday ? null : date.toISOString().slice(0, 10),
       pendingCents: held._sum.amountCents || 0,
       pendingCount: held._count,
       availableToRequestCents: Math.max(
@@ -138,6 +151,11 @@ export function createWithdrawalStore(db, { now = () => new Date() } = {}) {
           return previous;
         }
         const balance = await summary(tx);
+        if (!balance.canRequestToday)
+          throw fail(
+            "WITHDRAWAL_DAY_CLOSED",
+            "Hoje não é dia de solicitar saque. Confira o próximo dia permitido em Saques.",
+          );
         if (input.expectedAvailableCents !== balance.availableToRequestCents)
           throw fail(
             "WITHDRAWAL_BALANCE_CHANGED",

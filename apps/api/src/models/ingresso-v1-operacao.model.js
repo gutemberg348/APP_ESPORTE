@@ -1,6 +1,6 @@
 import { assertMatchSchedule, openGateNow } from '../lib/ticket-rules.js';
 import { appOccupancy, standardLot } from './match-inventory.js';
-import { releaseExpiredCounterOrders } from './counter-reservation.js';
+import { closeCounterReservation, releaseExpiredCounterOrders } from './counter-reservation.js';
 import { captureFinancialPolicy, recordCounterFinancial } from '../lib/ticket-finance.js';
 import { serializable } from '../lib/business-rules.js';
 import { signTicketV1Token } from '../lib/ingresso-v1-token.js';
@@ -29,6 +29,63 @@ async function getTenantId(tx = db) {
 
 async function audit(actorId, action, entityId, details = {}, tx = db) {
   await tx.auditLog.create({ data: { actorId, action, entityId, details } });
+}
+
+async function cancelTicketsForDateChange(tx, actorId, partidaId, matchId) {
+  const pendingOrders = await tx.pedidoIngressoV1.findMany({
+    where: { partidaId, chaveBalcao: { not: null }, statusPagamento: 'PENDENTE' },
+  });
+  if (pendingOrders.some(order => order.pagbankTentativa)) {
+    throw new AppError(409, 'COUNTER_PAYMENT_IN_PROGRESS', 'Conclua ou confira o pagamento em andamento na maquininha antes de cancelar os ingressos. Você também pode mudar a data e manter os ingressos.');
+  }
+  const now = new Date();
+  await tx.gatewayIntent.updateMany({
+    where: {
+      state: { in: ['QUEUED', 'CREATING', 'PENDING'] },
+      cancelRequestedAt: null,
+      OR: [
+        { counterOrderId: { in: pendingOrders.map(order => order.id) } },
+        ...(matchId ? [{ ticket: { matchId, deletedAt: null, status: 'PENDING', payment: null } }] : []),
+      ],
+    },
+    data: { cancelRequestedAt: now, pixPayload: null, pixImage: null, nextAttemptAt: now, wakeVersion: { increment: 1 } },
+  });
+  for (const order of pendingOrders) {
+    await closeCounterReservation(tx, order, 'CANCELADO', actorId);
+  }
+
+  const sold = { partidaId, status: 'VENDIDO' };
+  const stockByLot = await tx.ingressoV1.groupBy({
+    by: ['alocacaoId', 'loteId'],
+    where: sold,
+    _count: { _all: true },
+  });
+  const { count: counterTickets } = await tx.ingressoV1.updateMany({
+    where: sold,
+    data: { status: 'CANCELADO', assentoId: null, blocoEscolhido: null, fileiraEscolhida: null, assentoEscolhido: null },
+  });
+  const stockByAllocation = new Map();
+  for (const { alocacaoId, loteId, _count: { _all: quantity } } of stockByLot) {
+    stockByAllocation.set(alocacaoId, (stockByAllocation.get(alocacaoId) ?? 0) + quantity);
+    if (loteId) await tx.loteIngressoPartidaV1.update({
+      where: { id: loteId },
+      data: { quantidadeVendida: { decrement: quantity } },
+    });
+  }
+  for (const [id, quantity] of stockByAllocation) {
+    await tx.alocacaoSetorPartidaIngressoV1.update({
+      where: { id },
+      data: { quantidadeVendida: { decrement: quantity }, versao: { increment: 1 } },
+    });
+  }
+
+  const appTickets = matchId ? await tx.$executeRaw`
+    UPDATE "Ticket"
+    SET "status" = 'CANCELED', "entryToken" = NULL, "entryVersion" = "entryVersion" + 1,
+        "expiresAt" = NULL, "voidedQuantity" = "quantity" - "usedQuantity"
+    WHERE "matchId" = ${matchId}::uuid AND "deletedAt" IS NULL AND "status" IN ('PENDING', 'ISSUED')
+  ` : 0;
+  return { counterReservations: pendingOrders.length, counterTickets, appTickets };
 }
 
 function contarFileiras(deFileira, ateFileira) {
@@ -729,6 +786,7 @@ export const ingressoV1OperacaoModel = {
       timeMandante,
       timeVisitante,
       dataPartida,
+      dateChangeAction,
       inicioVendas,
       fimVendas,
       status,
@@ -764,7 +822,18 @@ export const ingressoV1OperacaoModel = {
         throw new AppError(409, 'MATCH_TIME_CONFLICT', 'Já existe uma partida neste estádio e horário.');
       }
       const app = await tx.match.findUnique({ where: { partidaV1Id: id } });
-      if (dataPartida && new Date(dataPartida).getTime() !== current.dataPartida.getTime() && (await tx.ingressoV1.count({ where: { partidaId: id } }) || (app && await tx.ticket.count({ where: { matchId: app.id } })))) throw new AppError(409, 'MATCH_HAS_TICKETS', 'Trate as reservas e os ingressos antes de mudar a data.');
+      const dateChanged = dataPartida !== undefined && new Date(dataPartida).getTime() !== current.dataPartida.getTime();
+      let canceledTickets;
+      if (dateChanged) {
+        if (dateChangeAction === 'CANCEL') {
+          canceledTickets = await cancelTicketsForDateChange(tx, actorId, id, app?.id);
+        } else if (dateChangeAction !== 'KEEP' && (
+          await tx.ingressoV1.findFirst({ where: { partidaId: id, status: { in: ['RESERVADO', 'VENDIDO', 'UTILIZADO'] } }, select: { id: true } }) ||
+          (app && await tx.ticket.findFirst({ where: { matchId: app.id, deletedAt: null, status: { in: ['PENDING', 'ISSUED', 'USED'] } }, select: { id: true } }))
+        )) {
+          throw new AppError(409, 'MATCH_HAS_TICKETS', 'Escolha se os ingressos e reservas serão mantidos ou cancelados na mudança de data.');
+        }
+      }
       if (Array.isArray(alocacoesSetor)) {
         for (const a of alocacoesSetor) {
           const existingAloc = current.alocacoesSetor.find((x) => x.setorId === a.setorId);
@@ -849,6 +918,8 @@ export const ingressoV1OperacaoModel = {
       const updated = await tx.partidaIngressoV1.findUniqueOrThrow({ where: { id }, include: partidaInclude });
       await audit(actorId, 'INGRESSO_V1_PARTIDA_ATUALIZADA', id, {
         jogo: `${updated.timeMandante} x ${updated.timeVisitante}`,
+        ...(dateChanged ? { previousDate: current.dataPartida.toISOString(), newDate: updated.dataPartida.toISOString(), dateChangeAction: dateChangeAction ?? null } : {}),
+        ...(canceledTickets ? { canceledTickets } : {}),
         ...(portariaAtiva !== undefined ? { portariaAtiva, aberturaImediata: Boolean(abrirPortariaAgora) } : {}),
         ...(vendasAtivas !== undefined ? { vendasAtivas } : {}),
       }, tx);

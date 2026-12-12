@@ -237,6 +237,7 @@ export function createFinanceStore(client, { now = () => new Date() } = {}) {
                 commissionBase: current.commissionBase,
                 gatewayBps: current.gatewayBps,
                 gatewayFixedCents: current.gatewayFixedCents,
+                withdrawalWeekdays: current.withdrawalWeekdays,
               },
               after: data,
             },

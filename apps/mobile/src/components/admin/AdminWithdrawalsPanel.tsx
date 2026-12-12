@@ -26,21 +26,24 @@ import { financeApi } from "../../services/finance";
 import { useSession } from "../../providers/SessionProvider";
 import { useTheme } from "../../theme/ThemeProvider";
 import { money } from "../../utils/format";
+import { weekdays } from "../../utils/admin";
 const loadSummary = (token: string) => withdrawalsApi.summary(token);
 const summaryFilters = {};
+const requestDateFormat = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
 const labels = {
-  PENDING: "Pendente",
-  SENT: "Enviado",
-  CANCELED: "Cancelado",
-  VOIDED: "Envio anulado",
+  PENDING: "Em análise",
+  SENT: "Pago",
+  CANCELED: "Rejeitado",
+  VOIDED: "Pagamento anulado",
 } as const;
+const tabs = ["Pedidos", "Pagamentos realizados"] as const;
 export function AdminWithdrawalsPanel({ refreshKey }: { refreshKey: number }) {
   const { token, member } = useSession(),
     { colors } = useTheme(),
     desktop = useDesktopAdmin(),
     { busy, error, run } = useShopAction();
   const owner = member?.role === "OWNER";
-  const [tab, setTab] = useState("Pedidos"),
+  const [tab, setTab] = useState<(typeof tabs)[number]>("Pedidos"),
     [revision, setRevision] = useState(0),
     [status, setStatus] = useState(owner ? "PENDING" : ""),
     [search, setSearch] = useState(""),
@@ -67,6 +70,12 @@ export function AdminWithdrawalsPanel({ refreshKey }: { refreshKey: number }) {
       filters,
       refreshKey + revision,
     );
+  const totals = summary.data;
+  const clubOwesCompany = (totals?.outstandingCents ?? 0) < 0;
+  const showDeductions = !!totals && (totals.gatewayFeeCents > 0 || totals.refundedCents > 0);
+  const notYetAvailableCents = totals ? Math.max(0, totals.outstandingCents - totals.availableCents) : 0;
+  const requestsClosed = totals?.canRequestToday === false;
+  const allowedDays = totals?.withdrawalWeekdays;
   useEffect(() => {
     if (!token || owner) return;
     let live = true;
@@ -89,11 +98,11 @@ export function AdminWithdrawalsPanel({ refreshKey }: { refreshKey: number }) {
         ...(owner && row.status === "PENDING"
           ? [
               {
-                label: "Registrar envio realizado",
+                label: "Marcar como pago",
                 onPress: () => setSend(row),
               },
               {
-                label: "Cancelar pedido",
+                label: "Rejeitar pedido",
                 danger: true,
                 onPress: () => {
                   setCancel(row);
@@ -108,7 +117,7 @@ export function AdminWithdrawalsPanel({ refreshKey }: { refreshKey: number }) {
   return (
     <View style={{ gap: 20 }}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-        {["Pedidos", "Envios realizados"].map((name) => (
+        {tabs.map((name) => (
           <AdminButton
             key={name}
             label={name}
@@ -122,6 +131,7 @@ export function AdminWithdrawalsPanel({ refreshKey }: { refreshKey: number }) {
           disabled={
             !settings ||
             !summary.data?.availableToRequestCents ||
+            requestsClosed ||
             summary.loading
           }
           onPress={() => setCreate(true)}
@@ -133,43 +143,90 @@ export function AdminWithdrawalsPanel({ refreshKey }: { refreshKey: number }) {
           {summary.error || error || requests.error}
         </AdminNotice>
       )}
-      <ReportMetrics
-        items={[
+      <View style={{ gap: 10 }}>
+        <Text heading accessibilityRole="header" style={{ color: colors.text, fontSize: 17, fontWeight: "600" }}>
+          Divisão das vendas de ingressos
+        </Text>
+        <ReportMetrics items={[
           {
-            label: "Livre para novos pedidos",
-            value: summary.data
-              ? money(summary.data.availableToRequestCents)
-              : "—",
+            label: "Valor bruto",
+            value: totals ? money(totals.grossCents) : "—",
+            hint: "Total pago pelos torcedores antes dos abatimentos",
           },
           {
-            label: "Pedidos pendentes",
-            value: summary.data ? money(summary.data.pendingCents) : "—",
-            hint: `${summary.data?.pendingCount || 0} pedido(s)`,
+            label: "Valor do time",
+            value: totals ? money(totals.clubEarnedCents) : "—",
+            hint: showDeductions ? "Bruto menos comissão, taxas e estornos" : "Bruto menos a comissão da empresa",
           },
           {
-            label: "Já enviado ao time",
-            value: summary.data ? money(summary.data.totalSentCents) : "—",
+            label: "Comissão da empresa",
+            value: totals ? money(totals.companyCents) : "—",
+            hint: "Soma da comissão aplicada a cada pagamento",
+          },
+        ]} />
+        {showDeductions && (
+          <Text style={{ color: colors.muted, fontSize: 13 }}>
+            {[
+              totals.gatewayFeeCents > 0 && `Taxas de pagamento de ${money(totals.gatewayFeeCents)}`,
+              totals.refundedCents > 0 && `Estornos de ${money(totals.refundedCents)}`,
+            ].filter(Boolean).join(" · ")}
+          </Text>
+        )}
+      </View>
+      <View style={{ gap: 10 }}>
+        <Text heading accessibilityRole="header" style={{ color: colors.text, fontSize: 17, fontWeight: "600" }}>
+          Acerto e saques
+        </Text>
+        <ReportMetrics items={[
+          {
+            label: clubOwesCompany ? "Saldo a compensar pelo time" : "Falta repassar ao time",
+            value: totals ? money(Math.abs(totals.outstandingCents)) : "—",
+            hint: clubOwesCompany
+              ? "Será descontado dos próximos repasses"
+              : "Após descontar envios e acertar as vendas recebidas pelo time",
           },
           {
-            label: "Saldo do acerto com o clube",
-            value: summary.data ? money(summary.data.outstandingCents) : "—",
-            hint: "Já desconta os repasses e a comissão das vendas recebidas pelo clube",
+            label: requestsClosed ? "Saldo para o próximo dia de saque" : "Disponível para sacar agora",
+            value: totals ? money(totals.availableToRequestCents) : "—",
+            hint: "Valor liberado após reservar os pedidos em análise",
           },
-        ]}
-      />
+          {
+            label: "Pedidos em análise",
+            value: totals ? money(totals.pendingCents) : "—",
+            hint: totals ? `${totals.pendingCount} pedido(s) com valor reservado` : undefined,
+          },
+          {
+            label: "Já pago ao time",
+            value: totals ? money(totals.totalSentCents) : "—",
+          },
+        ]} />
+        {notYetAvailableCents > 0 && (
+          <Text style={{ color: colors.muted, fontSize: 13 }}>
+            {money(notYetAvailableCents)} do saldo a repassar ainda não está liberado para saque.
+          </Text>
+        )}
+      </View>
+      {allowedDays && (
+        <AdminNotice tone={requestsClosed ? "warning" : "neutral"}>
+          {allowedDays.length === weekdays.length
+            ? "Pedidos de saque permitidos todos os dias."
+            : `Dias para pedir saque · ${weekdays.filter((_, day) => allowedDays.includes(day)).join(", ")}.`}
+          {totals?.nextRequestDate && ` Próximo dia ${requestDateFormat.format(new Date(totals.nextRequestDate))}.`}
+        </AdminNotice>
+      )}
       <AdminNotice>
         {owner
-          ? "Confira o pedido do clube. Faça a transferência no banco e registre o envio com o comprovante."
-          : "O valor solicitado fica reservado. A empresa realiza o repasse e publica o comprovante aqui."}
+          ? "O pedido começa em análise. Faça a transferência no banco e marque como pago. Para recusar, rejeite o pedido e informe o motivo."
+          : "O valor fica reservado enquanto o pedido está em análise. Acompanhe aqui o pagamento ou o motivo da rejeição."}
       </AdminNotice>
       {summary.data &&
         summary.data.pendingCents > summary.data.availableCents && (
           <AdminNotice tone="warning">
-            O saldo atual já não cobre todos os pedidos pendentes.
-            {owner ? " Confira a cobertura antes de registrar o envio." : " Aguarde a conferência da empresa."}
+            O saldo atual é menor que o total dos pedidos em análise.
+            {owner ? " Confira o saldo antes de registrar o pagamento." : " Aguarde a conferência da empresa."}
           </AdminNotice>
         )}
-      {tab === "Envios realizados" ? (
+      {tab === "Pagamentos realizados" ? (
         <PayoutHistory refreshKey={refreshKey + revision} onSaved={reload} />
       ) : (
         <>
@@ -338,7 +395,7 @@ export function AdminWithdrawalsPanel({ refreshKey }: { refreshKey: number }) {
             setOffset(0);
             setQuery("");
             setSearch("");
-            setNotice("Pedido de saque criado.");
+            setNotice("Pedido enviado para análise.");
             await reload();
           }}
         />
@@ -350,8 +407,8 @@ export function AdminWithdrawalsPanel({ refreshKey }: { refreshKey: number }) {
           onClose={() => setSend(null)}
           onSaved={async () => {
             setSend(null);
-            setTab("Envios realizados");
-            setNotice("Envio registrado e saldo atualizado.");
+            setTab("Pagamentos realizados");
+            setNotice("Saque marcado como pago. Saldo atualizado.");
             await reload();
           }}
         />
@@ -389,15 +446,14 @@ export function AdminWithdrawalsPanel({ refreshKey }: { refreshKey: number }) {
       {owner && cancel && (
         <Sheet
           visible
-          title="Cancelar pedido de saque"
+          title="Rejeitar pedido de saque"
           onClose={busy ? () => {} : () => setCancel(null)}
         >
           <AdminNotice>
-            O pedido de {money(cancel.amountCents)} será cancelado e deixará de
-            comprometer o saldo. Nenhuma transferência bancária é desfeita.
+            Ao rejeitar o pedido de {money(cancel.amountCents)}, você libera o valor reservado para o time.
           </AdminNotice>
           <AdminField
-            label="Motivo do cancelamento"
+            label="Motivo da rejeição"
             value={reason}
             onChange={setReason}
             maxLength={500}
@@ -406,7 +462,7 @@ export function AdminWithdrawalsPanel({ refreshKey }: { refreshKey: number }) {
           {!!error && <AdminNotice tone="error">{error}</AdminNotice>}
           <AdminButton
             variant="danger"
-            label="Confirmar cancelamento"
+            label="Confirmar rejeição"
             loading={busy}
             disabled={reason.trim().length < 5}
             onPress={() =>
@@ -418,7 +474,9 @@ export function AdminWithdrawalsPanel({ refreshKey }: { refreshKey: number }) {
                   reason.trim(),
                 );
                 setCancel(null);
-                setNotice("Pedido cancelado.");
+                setStatus("CANCELED");
+                setOffset(0);
+                setNotice("Pedido rejeitado. Valor reservado liberado.");
                 await reload();
               })
             }

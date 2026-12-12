@@ -113,6 +113,51 @@ test('app demo is atomic, repeatable, audited and preserves admin edits, stock a
     await assert.rejects(change({ abrirPortariaAgora: true }), { code: 'GATE_CLOSED' });
     await db.partidaIngressoV1.update({ where: { id }, data: { portariaAbreEm: null, portariaFechaEm: null } });
   });
+  await t.test('rescheduling can keep or cancel tickets across both sale channels', async () => {
+    const id = allocation.partidaId;
+    const admin = await db.user.findFirstOrThrow({ where: { role: 'ADMIN' } });
+    const change = body => ingressoV1OperacaoModel.updateMatch(admin.id, partidaV1UpdateSchema.parse({ id, ...body }), db);
+    const appTicket = await db.ticket.findFirstOrThrow({ where: { matchId: projected.matchId, userId: fan.id } });
+    await db.ticket.update({ where: { id: appTicket.id }, data: { quantity: 2, usedQuantity: 1, entryVersion: 3, entryToken: randomUUID() } });
+    await db.loteIngressoPartidaV1.update({ where: { id: full.id }, data: { quantidadeMaxima: 10 } });
+    const paid = await counter.sale(seller.id, { ...sale, key: randomUUID() });
+    await counter.settle(seller.id, paid.chaveBalcao, true);
+    const reserved = await counter.sale(seller.id, { ...sale, key: randomUUID() });
+    const pendingApp = await db.ticket.create({ data: { matchId: projected.matchId, sectorId: projected.id, userId: nextFan.id, priceCents: 10, expiresAt: new Date('2099-12-01') } });
+    const pix = await db.gatewayIntent.create({ data: {
+      provider: 'sicredi', environment: 'sandbox', providerReference: randomUUID().replaceAll('-', ''),
+      ticketId: pendingApp.id, generation: randomUUID(), snapshot: {}, amountCents: 10,
+      state: 'PENDING', pixPayload: 'pix-demo', expiresAt: pendingApp.expiresAt,
+    } });
+    const nextDate = '2099-12-03T22:00:00Z';
+    await assert.rejects(change({ dataPartida: nextDate }), { code: 'MATCH_HAS_TICKETS' });
+    assert.equal((await db.match.findUniqueOrThrow({ where: { id: projected.matchId } })).startsAt.toISOString(), '2099-12-01T00:00:00.000Z');
+    await change({ dataPartida: nextDate, dateChangeAction: 'KEEP' });
+    await change({ dataPartida: nextDate, dateChangeAction: 'CANCEL' });
+    assert.equal((await db.ticket.findUniqueOrThrow({ where: { id: appTicket.id } })).status, 'ISSUED');
+    assert.equal((await db.pedidoIngressoV1.findUniqueOrThrow({ where: { id: reserved.id } })).statusPagamento, 'PENDENTE');
+    const finalDate = '2099-12-05T22:00:00Z';
+    await db.pedidoIngressoV1.update({ where: { id: reserved.id }, data: { pagbankTentativa: 'a'.repeat(64) } });
+    await assert.rejects(change({ dataPartida: finalDate, dateChangeAction: 'CANCEL' }), { code: 'COUNTER_PAYMENT_IN_PROGRESS' });
+    await db.pedidoIngressoV1.update({ where: { id: reserved.id }, data: { pagbankTentativa: null } });
+    await change({ dataPartida: finalDate, dateChangeAction: 'CANCEL' });
+    assert.deepEqual((await db.match.findUniqueOrThrow({ where: { id: projected.matchId } })).startsAt, new Date(finalDate));
+    const canceledApp = await db.ticket.findUniqueOrThrow({ where: { id: appTicket.id } });
+    assert.deepEqual([canceledApp.status, canceledApp.usedQuantity, canceledApp.voidedQuantity, canceledApp.entryVersion, canceledApp.entryToken], ['CANCELED', 1, 1, 4, null]);
+    assert.equal((await db.ticket.findUniqueOrThrow({ where: { id: pendingApp.id } })).status, 'CANCELED');
+    const canceledPix = await db.gatewayIntent.findUniqueOrThrow({ where: { id: pix.id } });
+    assert.ok(canceledPix.cancelRequestedAt);
+    assert.equal(canceledPix.pixPayload, null);
+    const paidOrder = await db.pedidoIngressoV1.findUniqueOrThrow({ where: { id: paid.id }, include: { financial: true, ingressos: true } });
+    assert.equal(paidOrder.statusPagamento, 'PAGO');
+    assert.ok(paidOrder.financial);
+    assert.equal(paidOrder.ingressos[0].status, 'CANCELADO');
+    const reservedOrder = await db.pedidoIngressoV1.findUniqueOrThrow({ where: { id: reserved.id }, include: { ingressos: true } });
+    assert.equal(reservedOrder.statusPagamento, 'CANCELADO');
+    assert.equal(reservedOrder.ingressos[0].status, 'CANCELADO');
+    const lot = await db.loteIngressoPartidaV1.findUniqueOrThrow({ where: { id: full.id } });
+    assert.deepEqual([lot.quantidadeVendida, lot.quantidadeReservada], [0, 0]);
+  });
   await db.estadioIngressoV1.update({ where: { id: stadium.id }, data: { nome: 'Editado pelo admin', ativo: false } });
   await db.partidaIngressoV1.update({ where: { id: v1.id }, data: { vendasAtivas: false } });
   assert.equal(await db.stockMovement.count(), 20);
