@@ -615,6 +615,8 @@ model TicketFinancial {
   createdAt       DateTime               @default(now())
   updatedAt       DateTime               @updatedAt
   payment         TicketPayment?         @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  balanceExclusionId String?             @db.Uuid
+  balanceExclusion   AuditLog?            @relation(fields: [balanceExclusionId], references: [id], onDelete: Restrict)
   entries         TicketFinancialEntry[]
 
   @@index([blocked, feeSource])
@@ -1016,6 +1018,7 @@ model AuditLog {
   details   Json
   createdAt DateTime @default(now())
   actor     User     @relation(fields: [actorId], references: [id])
+  excludedReceipts TicketFinancial[]
 
   @@index([createdAt])
 }

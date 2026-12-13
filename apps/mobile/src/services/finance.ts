@@ -4,6 +4,7 @@ import type {
   FinancialSummary,
   ClubPayout,
   TicketFinancial,
+  TestBalancePreview,
 } from "@nacional/shared/finance";
 import { request } from "./api";
 export const financeApi = {
@@ -24,6 +25,12 @@ export const financeApi = {
     }),
   summary: (token: string) =>
     request<FinancialSummary>("/admin/finance/summary", { token }),
+  previewCleanup: (token: string) =>
+    request<TestBalancePreview>("/admin/finance/test-balance", { token }),
+  cleanupTestBalance: (token: string, revision: string, reason: string) =>
+    request<{ excluded: number }>("/admin/finance/test-balance", {
+      token, method: "POST", body: { revision, reason, confirmed: true },
+    }),
   receipts: (token: string, filters: Record<string, string>) =>
     request<{ items: TicketFinancial[]; total: number }>(
       `/admin/finance/receipts?${new URLSearchParams(filters)}`,

@@ -117,6 +117,8 @@ export const routes = [
   { method:'GET',path:'/v1/admin/finance/settings',handler:financeController.settings,private:true,admin:true },
   { method:'PUT',path:'/v1/admin/finance/settings',handler:financeController.saveSettings,private:true,admin:true,adminRole:'OWNER' },
   { method:'GET',path:'/v1/admin/finance/summary',handler:financeController.summary,private:true,admin:true },
+  { method:'GET',path:'/v1/admin/finance/test-balance',handler:financeController.previewCleanup,private:true,admin:true,adminRole:'OWNER' },
+  { method:'POST',path:'/v1/admin/finance/test-balance',handler:financeController.cleanupTestBalance,private:true,admin:true,adminRole:'OWNER' },
   { method:'GET',path:'/v1/admin/finance/receipts',handler:financeController.receipts,private:true,admin:true },
   { method:'POST',path:'/v1/admin/finance/receipts/fee',handler:financeController.confirmFee,private:true,admin:true,adminRole:'OWNER' },
   { method:'GET',path:'/v1/admin/finance/refund-costs',handler:financeController.refundCosts,private:true,admin:true },

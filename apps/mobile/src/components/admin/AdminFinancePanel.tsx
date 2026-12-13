@@ -710,14 +710,18 @@ function FinancialReceipts({ refreshKey, onSaved }: { refreshKey: number; onSave
             <View style={{ gap: 4 }}>
               <AdminBadge
                 label={
-                  row.blocked
+                  row.balanceExclusionId
+                    ? "Fora do saldo · teste"
+                    : row.blocked
                     ? "Em revisão"
                     : row.feeSource === "ESTIMATED"
                       ? "Taxa estimada"
                       : "Conciliado"
                 }
                 tone={
-                  row.blocked
+                  row.balanceExclusionId
+                    ? "neutral"
+                    : row.blocked
                     ? "danger"
                     : row.feeSource === "ESTIMATED"
                       ? "warning"

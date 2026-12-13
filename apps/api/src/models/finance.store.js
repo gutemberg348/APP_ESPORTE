@@ -9,6 +9,30 @@ import {
 } from "../lib/ticket-finance.js";
 const error = (code, message) => new AppError(409, code, message);
 const sum = (row, key) => row._sum[key] || 0;
+const inBalance = { balanceExclusionId: null };
+const cleanupCandidates = {
+  ...inBalance,
+  blocked: false,
+  OR: [
+    { payment: { ticket: { deletedAt: { not: null } } } },
+    { counterOrder: { ingressos: { some: {}, every: { deletedAt: { not: null } } } } },
+  ],
+};
+
+async function cleanupPreview(tx) {
+  const rows = await tx.ticketFinancial.findMany({
+    where: cleanupCandidates,
+    select: { id: true, version: true, grossCents: true, companyCents: true, clubCents: true },
+    orderBy: { id: "asc" },
+  });
+  return {
+    revision: createHash("sha256").update(JSON.stringify(rows)).digest("hex"),
+    count: rows.length,
+    grossCents: rows.reduce((total, row) => total + row.grossCents, 0),
+    clubCents: rows.reduce((total, row) => total + row.clubCents, 0),
+    companyCents: rows.reduce((total, row) => total + row.companyCents, 0),
+  };
+}
 const oldCounterSale = { statusPagamento: "PAGO", valorTotalCentavos: { gt: 0 }, financial: { is: null }, ingressos: { some: {} } };
 const oldManualReceipt = { method: "MANUAL", amountCents: { gt: 0 }, financial: { is: null } };
 const legacyMethods = { COUNTER_CASH: "CASH", COUNTER_CARD: "CARD", TERMINAL_CARD: "PAGBANK", COUNTER_PIX: "PIX", TERMINAL_PIX: "PIX" };
@@ -51,6 +75,7 @@ export function createFinanceStore(client, { now = () => new Date() } = {}) {
     });
   async function balances(tx) {
     const totals = await tx.ticketFinancial.aggregate({
+      where: inBalance,
       _sum: {
         grossCents: true,
         refundedCents: true,
@@ -60,11 +85,11 @@ export function createFinanceStore(client, { now = () => new Date() } = {}) {
       },
     });
     const ready = await tx.ticketFinancial.aggregate({
-      where: { heldByClub: false, blocked: false },
+      where: { ...inBalance, heldByClub: false, blocked: false },
       _sum: { clubCents: true },
     });
     const clubReceipts = await tx.ticketFinancial.aggregate({
-      where: { heldByClub: true }, _sum: { clubCents: true, companyCents: true },
+      where: { ...inBalance, heldByClub: true }, _sum: { clubCents: true, companyCents: true },
     });
     const sent = await tx.clubPayout.aggregate({
       where: { voidedAt: null },
@@ -172,6 +197,34 @@ export function createFinanceStore(client, { now = () => new Date() } = {}) {
   }
   return {
     balancesInTransaction: balances,
+    previewCleanup() {
+      return cleanupPreview(client);
+    },
+    cleanupDeletedTicketBalances(actorId, { revision, reason }) {
+      return serializable(client, async tx => {
+        const preview = await cleanupPreview(tx);
+        if (preview.count === 0) return { excluded: 0 };
+        if (revision !== preview.revision) {
+          throw error("BALANCE_CLEANUP_CHANGED", "Os valores mudaram. Reabra a limpeza para conferir os totais.");
+        }
+        const before = await balances(tx);
+        const log = await tx.auditLog.create({ data: {
+          actorId, action: "TICKET_TEST_BALANCE_EXCLUDED", entityId: "main", details: { reason, ...preview },
+        } });
+        const { count } = await tx.ticketFinancial.updateMany({ where: cleanupCandidates, data: {
+          balanceExclusionId: log.id,
+        } });
+        const after = await balances(tx);
+        const held = await tx.withdrawalRequest.aggregate({ where: { status: "PENDING" }, _sum: { amountCents: true } });
+        if (after.availableCents < before.availableCents && after.availableCents < sum(held, "amountCents")) {
+          throw error("BALANCE_CLEANUP_RESERVED", "Há pedidos em análise que ficariam sem cobertura. Confira os pedidos antes de limpar os valores.");
+        }
+        if (after.outstandingCents < Math.min(0, before.outstandingCents)) {
+          throw error("BALANCE_CLEANUP_DEBIT", "A limpeza criaria um débito para o time. Confira os repasses e as comissões antes de continuar.");
+        }
+        return { excluded: count };
+      });
+    },
     adoptManualSale(actorId, { id, channel, reason, feeCents }) {
       return serializable(client, async tx => {
         const payment = await tx.ticketPayment.findFirst({ where: { ...oldManualReceipt, id } });
@@ -256,14 +309,15 @@ export function createFinanceStore(client, { now = () => new Date() } = {}) {
             orderBy: { transferredAt: "desc" },
           });
           const first = await tx.ticketFinancial.findFirst({
+            where: inBalance,
             orderBy: { createdAt: "asc" },
             select: { createdAt: true },
           });
           const pendingFeeCount = await tx.ticketFinancial.count({
-            where: { feeSource: "ESTIMATED" },
+            where: { ...inBalance, feeSource: "ESTIMATED" },
           });
           const blockedCount = await tx.ticketFinancial.count({
-            where: { blocked: true },
+            where: { ...inBalance, blocked: true },
           });
           const legacy = await tx.ticketPayment.aggregate({
             where: { amountCents: { gt: 0 }, method: { not: "MANUAL" }, financial: { is: null } },

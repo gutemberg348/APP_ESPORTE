@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { View } from "react-native";
-import { Plus, Search } from "lucide-react-native";
+import { Plus, Search, Trash2 } from "lucide-react-native";
 import type {
   FinancialSettings,
+  TestBalancePreview,
   WithdrawalRequest,
 } from "@nacional/shared/finance";
 import {
@@ -11,6 +12,7 @@ import {
   AdminMenu,
   AdminNotice,
   AdminSelect,
+  AdminToggle,
 } from "./AdminControls";
 import { AdminBadge, AdminTable, useDesktopAdmin } from "./AdminLayout";
 import { ReportMetrics, useAdminReport } from "./AdminReportControls";
@@ -55,6 +57,9 @@ export function AdminWithdrawalsPanel({ refreshKey }: { refreshKey: number }) {
     [files, setFiles] = useState<WithdrawalRequest | null>(null),
     [cancel, setCancel] = useState<WithdrawalRequest | null>(null),
     [reason, setReason] = useState(""),
+    [cleanup, setCleanup] = useState<TestBalancePreview | null>(null),
+    [cleanupReason, setCleanupReason] = useState(""),
+    [cleanupConfirmed, setCleanupConfirmed] = useState(false),
     [notice, setNotice] = useState("");
   const filters = useMemo(
     () => ({ status, search: query, limit: "20", offset: String(offset) }),
@@ -90,6 +95,15 @@ export function AdminWithdrawalsPanel({ refreshKey }: { refreshKey: number }) {
   const reload = async () => {
     setRevision((v) => v + 1);
   };
+  function openCleanup() {
+    if (!token) return;
+    void run(async () => {
+      const preview = await financeApi.previewCleanup(token);
+      setCleanupReason("");
+      setCleanupConfirmed(false);
+      setCleanup(preview);
+    });
+  }
   const actions = (row: WithdrawalRequest) => (
     <AdminMenu
       disabled={busy}
@@ -125,6 +139,7 @@ export function AdminWithdrawalsPanel({ refreshKey }: { refreshKey: number }) {
             onPress={() => setTab(name)}
           />
         ))}
+        {owner && <AdminButton label="Limpar valores de teste" icon={Trash2} variant="danger-outline" disabled={busy} onPress={openCleanup} />}
         {!owner && <AdminButton
           label="Solicitar saque"
           icon={Plus}
@@ -483,6 +498,37 @@ export function AdminWithdrawalsPanel({ refreshKey }: { refreshKey: number }) {
               })
             }
           />
+        </Sheet>
+      )}
+      {owner && cleanup && (
+        <Sheet visible centered title="Limpar valores de teste" closeDisabled={busy} onClose={() => setCleanup(null)}>
+          {cleanup.count ? <>
+            <AdminNotice tone="warning">
+              Os valores abaixo são de vendas cujos ingressos foram todos excluídos. Ao confirmar, eles saem do saldo de Saques e Financeiro. Os pagamentos e a auditoria ficam no histórico.
+            </AdminNotice>
+            <ReportMetrics items={[
+              { label: "Vendas para limpar", value: String(cleanup.count) },
+              { label: "Valor bruto", value: money(cleanup.grossCents) },
+              { label: "Valor do time", value: money(cleanup.clubCents) },
+              { label: "Comissão da empresa", value: money(cleanup.companyCents) },
+            ]} />
+            <AdminField label="Motivo da limpeza" value={cleanupReason} onChange={setCleanupReason} maxLength={500} multiline required editable={!busy} />
+            <AdminToggle checkbox label="Conferi que essas vendas eram de teste" value={cleanupConfirmed} onChange={setCleanupConfirmed} disabled={busy} />
+            {!!error && <AdminNotice tone="error">{error}</AdminNotice>}
+            <AdminButton
+              label="Confirmar limpeza"
+              variant="danger"
+              loading={busy}
+              disabled={!cleanupConfirmed || cleanupReason.trim().length < 10}
+              onPress={() => void run(async () => {
+                if (!token) return;
+                const result = await financeApi.cleanupTestBalance(token, cleanup.revision, cleanupReason.trim());
+                setCleanup(null);
+                setNotice(result.excluded ? "Valores de teste removidos do saldo." : "Os valores de teste já foram limpos.");
+                await reload();
+              })}
+            />
+          </> : <AdminNotice>Não há valores elegíveis para limpeza. Confira se todos os ingressos das vendas de teste foram excluídos.</AdminNotice>}
         </Sheet>
       )}
     </View>

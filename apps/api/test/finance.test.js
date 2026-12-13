@@ -8,6 +8,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../generated/client/index.js";
 import {
   calculateTicketAllocation,
+  recordCounterFinancial,
   recordTicketFinancial,
   rulesForSettings,
   captureFinancialPolicy,
@@ -20,6 +21,8 @@ import {
 } from "../src/models/finance.store.js";
 import { createTicketCheckoutStore } from "../src/models/ticket-checkout.store.js";
 import { createAdminReportsStore } from "../src/models/admin-reports.store.js";
+import { createAdminTicketStore } from "../src/models/admin-ticket.store.js";
+import { adminTicketRevision } from "../src/lib/admin-ticket-revision.js";
 import { routes } from "../src/routes/index.js";
 import { createApp } from "../src/http/app.js";
 import { inject } from "./helpers/inject.js";
@@ -108,6 +111,18 @@ test("finance routes require active ADMIN before touching the database", async (
       body: route.method === "GET" ? undefined : "{}",
     });
     assert.equal(response.status, 403);
+  }
+});
+test("only the master can preview or clear test balances", async () => {
+  for (const role of ["ADMIN", "OWNER"]) {
+    const app = createApp({
+      routes, authenticate: async () => ({ user: { id: randomUUID(), role, active: true } }),
+      logger: { info() {}, error() {} },
+    });
+    const headers = { Authorization: "Bearer test.header.signature", "Content-Type": "application/json" };
+    const path = "/v1/admin/finance/test-balance";
+    if (role === "ADMIN") assert.equal((await inject(app, path, { headers })).status, 403);
+    assert.equal((await inject(app, path, { method: "POST", headers, body: "{}" })).status, role === "ADMIN" ? 403 : 422);
   }
 });
 test("catalogue images are public but restricted to the versioned asset directory", async () => {
@@ -507,6 +522,65 @@ test(
       assert.equal(after.companyCents, before.companyCents);
       assert.equal(after.grossCents - after.refundedCents, after.gatewayFeeCents + after.companyCents + after.clubEarnedCents);
       assert.equal(await db.ticketPayment.count({ where: { ticketId: ticket.id } }), 0);
+    });
+    await t.test("test cleanup excludes only deleted ticket sales, keeps the original entries, and guards stale confirmations", async () => {
+      const owner = await db.user.create({ data: { name: "Master", email: "cleanup@finance.test", role: "OWNER", passwordHash: "test" } });
+      const baselinePreview = await store.previewCleanup();
+      assert.equal(baselinePreview.count, 0);
+      const baseline = await store.summary();
+      const { ticket, payment, financial } = await receipt({ gross: 40, fee: 0 });
+      await createAdminTicketStore(db).remove(owner.id, {
+        ticketId: ticket.id, revision: adminTicketRevision({ ...ticket, payment }), reason: "Ingresso de apresentação",
+      });
+      const preview = await store.previewCleanup();
+      const reason = "Limpeza dos valores da apresentação";
+      assert.deepEqual({ ...preview, revision: undefined }, { revision: undefined, count: 1, grossCents: 40, clubCents: 36, companyCents: 4 });
+      await assert.rejects(store.cleanupDeletedTicketBalances(owner.id, { revision: baselinePreview.revision, reason }), { code: "BALANCE_CLEANUP_CHANGED" });
+      const available = (await store.summary()).availableCents;
+      const pending = await db.withdrawalRequest.create({ data: {
+        requestKey: randomUUID(), requestHash: "a".repeat(64), amountCents: available,
+        recipient: "Clube", actorId: admin.id,
+      } });
+      await assert.rejects(store.cleanupDeletedTicketBalances(owner.id, { revision: preview.revision, reason }), { code: "BALANCE_CLEANUP_RESERVED" });
+      await db.withdrawalRequest.update({ where: { id: pending.id }, data: { status: "CANCELED" } });
+      assert.deepEqual(await store.cleanupDeletedTicketBalances(owner.id, { revision: preview.revision, reason }), { excluded: 1 });
+      assert.deepEqual(await store.cleanupDeletedTicketBalances(owner.id, { revision: preview.revision, reason }), { excluded: 0 });
+      const result = await store.summary();
+      for (const key of ["grossCents", "companyCents", "clubEarnedCents", "outstandingCents", "availableCents"]) {
+        assert.equal(result[key], baseline[key], key);
+      }
+      const kept = await db.ticketFinancial.findUniqueOrThrow({ where: { id: financial.id }, include: { payment: true, balanceExclusion: true, entries: true } });
+      assert.equal(kept.payment.amountCents, 40);
+      assert.equal(kept.entries.length, 1);
+      assert.equal(kept.balanceExclusion.actorId, owner.id);
+      assert.equal(kept.balanceExclusion.details.reason, reason);
+    });
+    await t.test("counter cleanup keeps a sale in the balance until every ticket in the order is deleted", async () => {
+      const club = await db.tenant.create({ data: { slug: "finance-cleanup-test", name: "Clube" } });
+      const stadium = await db.estadioIngressoV1.create({ data: { tenantId: club.id, nome: "Estádio", cidade: "Patos", capacidadeMaxima: 30 } });
+      const game = await db.partidaIngressoV1.create({ data: { estadioId: stadium.id, timeMandante: "Clube", timeVisitante: "Visita", dataPartida: clock } });
+      const sector = await db.setorEstadioIngressoV1.create({ data: { estadioId: stadium.id, nome: "Geral", capacidadeFisica: 30 } });
+      const allocation = await db.alocacaoSetorPartidaIngressoV1.create({ data: { partidaId: game.id, setorId: sector.id, capacidadeLiberada: 30 } });
+      const order = await db.pedidoIngressoV1.create({ data: {
+        usuarioId: admin.id, partidaId: game.id, statusPagamento: "PAGO", valorTotalCentavos: 20, metodoBalcao: "CASH",
+        financialPolicy: { ...DEFAULT_FINANCIAL_POLICY, recipient: "CLUB" },
+      } });
+      await db.ingressoV1.createMany({ data: [null, clock].map(deletedAt => ({
+        partidaId: game.id, alocacaoId: allocation.id, pedidoId: order.id, chaveQr: randomUUID(),
+        status: deletedAt ? "CANCELADO" : "VENDIDO", deletedAt,
+      })) });
+      await db.$transaction(tx => recordCounterFinancial(tx, order));
+      const before = await store.summary();
+      assert.equal((await store.previewCleanup()).count, 0);
+      await db.ingressoV1.updateMany({ where: { pedidoId: order.id, deletedAt: null }, data: { status: "CANCELADO", deletedAt: clock } });
+      const preview = await store.previewCleanup();
+      assert.equal(preview.count, 1);
+      const owner = await db.user.findFirstOrThrow({ where: { role: "OWNER" } });
+      assert.deepEqual(await store.cleanupDeletedTicketBalances(owner.id, { revision: preview.revision, reason: "Limpeza da demonstração do balcão" }), { excluded: 1 });
+      const after = await store.summary();
+      assert.equal(after.grossCents, before.grossCents - 20);
+      assert.equal(after.commissionOnClubReceiptsCents, before.commissionOnClubReceiptsCents - 2);
+      assert.equal((await db.pedidoIngressoV1.findUniqueOrThrow({ where: { id: order.id } })).statusPagamento, "PAGO");
     });
   },
 );

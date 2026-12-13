@@ -15,6 +15,10 @@ export const financeController = {
     ),
   }),
   summary: async () => ({ data: await financeService.summary() }),
+  previewCleanup: async () => ({ data: await financeService.previewCleanup() }),
+  cleanupTestBalance: async ({ user, body }) => ({
+    data: await financeService.cleanupDeletedTicketBalances(user.id, schema.cleanupTestBalanceSchema.parse(body)),
+  }),
   adoptCounter: async ({ user, body }) => ({ data: await financeService.adoptCounterSale(user.id, schema.adoptCounterSchema.parse(body)) }),
   adoptManual: async ({ user, body }) => ({ data: await financeService.adoptManualSale(user.id, schema.adoptManualSchema.parse(body)) }),
   confirmFee: async ({ user, body }) => ({ data: await financeService.confirmFee(user.id, schema.confirmFeeSchema.parse(body)) }),

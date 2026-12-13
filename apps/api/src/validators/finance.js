@@ -1,6 +1,11 @@
 import { z } from "zod";
 const money = z.number().int().min(0).max(100000000);
 export const confirmFeeSchema = z.object({ id: z.uuid(), version: z.number().int().nonnegative(), feeCents: money }).strict();
+export const cleanupTestBalanceSchema = z.object({
+  revision: z.string().regex(/^[a-f0-9]{64}$/),
+  reason: z.string().trim().min(10).max(500),
+  confirmed: z.literal(true),
+}).strict();
 export const saleChannel = z.enum(["ONLINE", "COUNTER_CASH", "COUNTER_CARD", "COUNTER_PIX", "TERMINAL_CARD", "TERMINAL_PIX"]);
 export const adoptCounterSchema = z.object({ id: z.uuid(), channel: saleChannel.exclude(["ONLINE"]), reason: z.string().trim().min(10).max(500) }).strict();
 export const adoptManualSchema = adoptCounterSchema.extend({ channel: saleChannel, feeCents: money });

@@ -84,6 +84,7 @@ export interface TicketFinancial {
   companyCents: number;
   clubCents: number;
   blocked: boolean;
+  balanceExclusionId?: string | null;
   version: number;
   createdAt: string;
   payment?: {
@@ -97,4 +98,11 @@ export interface TicketFinancial {
       user: { name: string; email: string };
     };
   };
+}
+export interface TestBalancePreview {
+  revision: string;
+  count: number;
+  grossCents: number;
+  companyCents: number;
+  clubCents: number;
 }
