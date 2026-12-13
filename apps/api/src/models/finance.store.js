@@ -60,7 +60,7 @@ export function createFinanceStore(client, { now = () => new Date() } = {}) {
       },
     });
     const ready = await tx.ticketFinancial.aggregate({
-      where: { heldByClub: false, blocked: false, feeSource: { in: ["PROVIDER", "MANUAL"] } },
+      where: { heldByClub: false, blocked: false },
       _sum: { clubCents: true },
     });
     const clubReceipts = await tx.ticketFinancial.aggregate({

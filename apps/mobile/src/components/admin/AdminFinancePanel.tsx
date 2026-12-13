@@ -144,7 +144,6 @@ export function AdminFinancePanel({
           <ReportMetrics items={[
             ...channelIds.map(id => ({ label: channels[id], value: formatRule(config.channelRules[id]), hint: config.channelRules[id].recipient === "CLUB" ? "Clube recebe a venda" : "Empresa recebe a venda" })),
             { label: "Tarifa prevista por cobrança", value: `${percent(config.gatewayBps)}% + ${money(config.gatewayFixedCents)}` },
-            { label: "Dia de repasse", value: days[config.payoutWeekday] ?? "—", hint: config.clubRecipient || undefined },
             { label: "Dias para solicitar saque", value: config.withdrawalWeekdays?.length === days.length ? "Todos os dias" : "Dias definidos pela empresa", hint: days.filter((_, day) => config.withdrawalWeekdays?.includes(day)).join(", ") || undefined },
           ]} />
         ) : (
@@ -187,15 +186,6 @@ export function AdminFinancePanel({
               },
             ]}
           />
-          {!!totals?.availableCents && (
-            <AdminNotice tone={totals.schedule.due ? "warning" : "neutral"}>
-              {totals.schedule.due
-                ? "Repasse da semana pendente."
-                : "Há saldo disponível para o próximo repasse."}{" "}
-              Enviar ao time: {money(totals.availableCents)}. Dia configurado:{" "}
-              {days[config?.payoutWeekday ?? 5]}.
-            </AdminNotice>
-          )}
           {totals && totals.outstandingCents < 0 && (
             <AdminNotice tone="warning">
               Saldo devedor do time de {money(-totals.outstandingCents)}.
@@ -269,8 +259,7 @@ export function AdminFinancePanel({
           <AdminNotice tone="warning">
             A regra atual será aplicada explicitamente a até 100 recebimentos
             antigos por operação. Confira o acordo com o clube antes de
-            confirmar. Tarifas Asaas ainda desconhecidas permanecerão estimadas
-            e fora do saldo liberado.
+            confirmar. O saldo usa a tarifa estimada até a conferência da tarifa efetiva.
           </AdminNotice>
           <AdminField
             label="Motivo e conferência realizada"
@@ -314,7 +303,6 @@ function FinanceSettingsForm({
     [base, setBase] = useState(settings.commissionBase),
     [gatewayPct, setGatewayPct] = useState(percent(settings.gatewayBps)),
     [fixed, setFixed] = useState(centsInput(settings.gatewayFixedCents)),
-    [weekday, setWeekday] = useState(String(settings.payoutWeekday)),
     [withdrawalWeekdays, setWithdrawalWeekdays] = useState(() => settings.withdrawalWeekdays ?? days.map((_, day) => day)),
     [recipient, setRecipient] = useState(settings.clubRecipient),
     [pix, setPix] = useState(settings.clubPixKey),
@@ -391,16 +379,7 @@ function FinanceSettingsForm({
           efetivamente paga.
         </AdminNotice>
       </AdminSection>
-      <AdminSection title="Repasse semanal manual">
-        <AdminSelect
-          label="Dia de repasse"
-          value={weekday}
-          onChange={setWeekday}
-          options={days.map((label, index) => ({
-            value: String(index),
-            label,
-          }))}
-        />
+      <AdminSection title="Repasse manual ao time">
         <AdminField
           label="Favorecido do time"
           value={recipient}
@@ -419,7 +398,7 @@ function FinanceSettingsForm({
           transferências.
         </AdminNotice>
       </AdminSection>
-      <AdminSection title="Dias para o time solicitar saque" description="Selecione um ou mais dias da semana. O painel usa o horário de Patos (PB).">
+      <AdminSection title="Dias para o time solicitar saque" description="Nos dias selecionados, o time pode pedir todo o saldo disponível, incluindo as vendas confirmadas no mesmo dia. O painel usa o horário de Patos (PB).">
         <AdminFormGrid>
           {days.map((label, day) => (
             <AdminToggle
@@ -460,7 +439,7 @@ function FinanceSettingsForm({
               commissionBase: base,
               gatewayBps: bps(gatewayPct),
               gatewayFixedCents: parseAmount(fixed, true),
-              payoutWeekday: Number(weekday),
+              payoutWeekday: settings.payoutWeekday,
               withdrawalWeekdays: [...withdrawalWeekdays].sort((a, b) => a - b),
               clubRecipient: recipient,
               clubPixKey: pix,

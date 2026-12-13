@@ -7,6 +7,7 @@ import { startPaymentWorker } from './services/pix.service.js';
 import { startMailWorker } from './services/password-recovery.service.js';
 import { startAppleRevocationWorker } from './services/apple-sign-in.service.js';
 import { createDevelopmentOriginPolicy } from './http/development-origins.js';
+import { closeStaffCatalogEvents } from './http/staff-catalog-events.js';
 
 const server = createHttpServer({ routes, authenticate: authService.authenticate, corsOrigins: env.corsOrigins, trustProxy: env.TRUST_PROXY, allowDevelopmentOrigin: createDevelopmentOriginPolicy({ enabled: env.NODE_ENV === 'development', origins: env.corsOrigins }), readiness: () => db.$queryRaw`SELECT 1` });
 let stopPaymentWorker = async () => {};
@@ -19,6 +20,7 @@ async function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
   const deadline = setTimeout(() => process.exit(1), 10000).unref();
+  closeStaffCatalogEvents();
   server.close(async () => { await Promise.all([stopPaymentWorker(), stopMailWorker(), stopAppleRevocations()]); await db.$disconnect(); clearTimeout(deadline); });
   server.closeIdleConnections();
 }

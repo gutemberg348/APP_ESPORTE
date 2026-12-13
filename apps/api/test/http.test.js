@@ -7,7 +7,52 @@ import { inject } from './helpers/inject.js';
 import { AppError } from '../src/lib/errors.js';
 import { EventEmitter } from 'node:events';
 import { requestContext } from '../src/http/middleware/request-context.js';
+import { authorizeStaffCatalog } from '../src/http/staff-catalog-events.js';
 const logger = { info() {}, error() {} };
+
+test('staff catalog subscribers receive the update when a match is saved', async t => {
+  const server = createHttpServer({
+    logger,
+    authenticate: async token => {
+      const role = token?.split('.')[0];
+      return { user: { id: role, role, active: true } };
+    },
+    routes: [
+      { method: 'GET', path: '/v1/staff/catalog-events', handler: authorizeStaffCatalog, private: true, staffSelf: true, staffCatalogStream: true },
+      { method: 'POST', path: '/v1/ingresso-v1/partidas', handler: () => ({ status: 201, data: { id: 'match' } }), private: true, admin: true, staffCatalogChanged: true },
+    ],
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => {
+    server.close();
+    server.closeAllConnections();
+  });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const request = (path, role, method = 'GET') => fetch(base + path, {
+    method,
+    headers: { Authorization: `Bearer ${role}.test.signature`, ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}) },
+    ...(method === 'POST' ? { body: '{}' } : {}),
+    signal: AbortSignal.timeout(5000),
+  });
+  const events = '/v1/staff/catalog-events';
+  assert.equal((await request(events, 'USER')).status, 403);
+  const streams = await Promise.all(['GATE', 'TICKET_SELLER'].map(async role => {
+    const response = await request(events, role);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('x-accel-buffering'), 'no');
+    const reader = response.body.getReader();
+    const first = await reader.read();
+    assert.equal(Buffer.from(first.value).toString(), 'data: catalog\n\n');
+    return reader;
+  }));
+  const saved = await request('/v1/ingresso-v1/partidas', 'ADMIN', 'POST');
+  assert.equal(saved.status, 201);
+  for (const reader of streams) {
+    const next = await reader.read();
+    assert.equal(Buffer.from(next.value).toString(), 'data: catalog\n\n');
+    await reader.cancel();
+  }
+});
 
 test('Nginx loopback proxy keeps independent login limits without trusting forwarded IPs from other addresses', async () => {
   const route = { method: 'POST', path: '/proxy-login', authLimit: true, handler: async ({ req }) => ({ data: { ip: req.ip } }) };

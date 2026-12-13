@@ -1,6 +1,7 @@
 import express, { Router } from 'express';
 import { jsonBody, createJsonBody } from './body.js';
 import { AppError } from '../lib/errors.js';
+import { openStaffCatalogEvents, notifyStaffCatalogChanged } from './staff-catalog-events.js';
 
 export function createApiRouter(routes, access) {
   const router = Router({ caseSensitive: true, strict: true });
@@ -27,6 +28,8 @@ export function createApiRouter(routes, access) {
       endpoint[route.method.toLowerCase()](access.route(route), ...(parseBody ? bodyParser : []), async (req, res) => {
         const result = await route.handler({ req, url: res.locals.url, body: parseBody ? req.body : undefined, ...res.locals.auth });
         const status = result.status ?? 200;
+        if (route.staffCatalogStream) return openStaffCatalogEvents(res);
+        if (route.staffCatalogChanged && status < 300) notifyStaffCatalogChanged();
         if (status === 204) return res.status(status).end();
         if (route.binary) return res.status(status).set(result.headers).send(result.body);
         return res.status(status).json({ data: result.data });

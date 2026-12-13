@@ -176,7 +176,7 @@ test(
       },
       include: { sectors: true },
     });
-    async function credit(gross) {
+    async function credit(gross, { method = "MANUAL", confirmedAt, blocked = false } = {}) {
       const buyer = await db.user.create({
         data: {
           name: "Comprador teste",
@@ -197,7 +197,8 @@ test(
       const payment = await db.ticketPayment.create({
         data: {
           ticketId: ticket.id,
-          method: "MANUAL",
+          method,
+          confirmedAt,
           reference: randomUUID(),
           amountCents: gross,
           confirmedById: admin.id,
@@ -207,7 +208,7 @@ test(
         recordTicketFinancial(
           tx,
           { ...ticket, payment },
-          { manualFeeCents: 0 },
+          { blocked, ...(method === "MANUAL" ? { manualFeeCents: 0 } : {}) },
         ),
       );
       return { ticket, payment };
@@ -536,6 +537,34 @@ test(
         );
       },
     );
+    await t.test("the withdrawal day releases the full confirmed balance from yesterday and today", async () => {
+      await db.financialSettings.update({ where: { id: "main" }, data: { withdrawalWeekdays: [2] } });
+      let instant = new Date("2026-12-15T02:59:59Z");
+      const scheduled = createWithdrawalStore(db, { now: () => instant });
+      await credit(10, { confirmedAt: new Date("2026-12-14T22:00:00Z") });
+      await credit(10, { confirmedAt: new Date("2026-12-15T02:50:00Z"), method: "SICREDI" });
+      const closed = await scheduled.summary();
+      assert.equal(closed.nextRequestDate, "2026-12-15");
+      assert.equal(closed.availableToRequestCents, 18);
+      await assert.rejects(scheduled.create(admin.id, await requestBody(18)), { code: "WITHDRAWAL_DAY_CLOSED" });
+
+      instant = new Date("2026-12-15T15:00:00Z");
+      await credit(10, { confirmedAt: new Date("2026-12-15T12:00:00Z"), method: "SICREDI" });
+      const open = await scheduled.summary();
+      assert.equal(open.canRequestToday, true);
+      assert.equal(open.outstandingCents, 27);
+      assert.equal(open.availableToRequestCents, 27);
+
+      await credit(10, { confirmedAt: instant, method: "SICREDI", blocked: true });
+      assert.equal((await scheduled.summary()).outstandingCents, 36);
+      assert.equal((await scheduled.summary()).availableToRequestCents, 27);
+      const row = await scheduled.create(admin.id, await requestBody(27));
+      assert.equal(row.amountCents, 27);
+      assert.equal((await scheduled.summary()).availableToRequestCents, 0);
+      const paid = await scheduled.send(owner.id, { ...(await sendBody(row)), transferredAt: instant.toISOString() });
+      assert.equal(paid.status, "SENT");
+      assert.equal((await scheduled.summary()).outstandingCents, 9);
+    });
   },
 );
 

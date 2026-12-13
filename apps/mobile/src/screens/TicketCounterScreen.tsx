@@ -11,6 +11,7 @@ import { PrintedTicketPresentation } from '../components/TicketPresentation';
 import { useSession } from '../providers/SessionProvider';
 import { useTheme } from '../theme/ThemeProvider';
 import { ApiError } from '../services/api';
+import { useStaffCatalog } from '../services/staff-catalog';
 import { counterApi, deliverTickets, type CounterLot, type CounterOrder, type CounterReceipt } from '../services/ticket-counter';
 import { money, matchDate, messageOf } from '../utils/format';
 import { requestKey } from '../utils/payments';
@@ -39,6 +40,7 @@ export function TicketCounterScreen({ onBack }: { onBack?: () => void }) {
   const [receipt, setReceipt] = useState<CounterReceipt | null>(null), [security, setSecurity] = useState(false);
   const [busy, setBusy] = useState(false), [ready, setReady] = useState(false), [error, setError] = useState('');
   const [pending, setPending] = useState(''), key = useRef(''), lock = useRef(false);
+  const catalogRequest = useRef(0);
   const storage = 'nacional.counter.' + member!.id, lot = lots.find(l => l.id === lotId);
   const games = [...new Map(lots.map(l => [l.match.id, l.match])).values()];
   const maxQuantity = Math.min(10, lot?.available ?? 0);
@@ -57,23 +59,29 @@ export function TicketCounterScreen({ onBack }: { onBack?: () => void }) {
     lock.current = true; setBusy(true); setError('');
     try { await work(); } catch (e) { setError(messageOf(e)); } finally { lock.current = false; setBusy(false); }
   }
+  async function reloadLots() {
+    const request = ++catalogRequest.current;
+    const options = await counterApi.lots(token!);
+    if (request !== catalogRequest.current) return;
+    setLots(options);
+    const firstLot = options[0];
+    const singleGame = firstLot && options.every(item => item.match.id === firstLot.match.id) ? firstLot.match.id : '';
+    setMatch(current => options.some(item => item.match.id === current) ? current : ready ? '' : singleGame);
+    setLotId(current => options.some(item => item.id === current) ? current : !ready && options.length === 1 ? firstLot?.id ?? '' : '');
+  }
   async function reload() {
-    const [options, sales] = await Promise.all([counterApi.lots(token!), counterApi.recent(token!)]);
-    setLots(options); setRecent(sales);
-    return options;
+    const [, sales] = await Promise.all([reloadLots(), counterApi.recent(token!)]);
+    setRecent(sales);
   }
   async function initialize() {
     const saved = await AsyncStorage.getItem(storage);
     key.current = saved || ''; setPending(saved || '');
-    const options = await reload();
-    const firstLot = options[0];
-    if (firstLot && options.every(item => item.match.id === firstLot.match.id)) {
-      setMatch(firstLot.match.id);
-      if (options.length === 1) setLotId(firstLot.id);
-    }
+    await reload();
     setReady(true);
   }
   useEffect(() => { void run(initialize); }, [storage]);
+  useEffect(() => () => { catalogRequest.current++; }, [storage]);
+  useStaffCatalog(token, () => { void reloadLots().catch(() => {}); });
   const awaitingTerminal = receipt?.metodoBalcao === 'PAGBANK' && receipt.statusPagamento === 'PENDENTE' ? receipt.chaveBalcao : null;
   useEffect(() => {
     if (!token || !awaitingTerminal) return;
@@ -133,6 +141,7 @@ export function TicketCounterScreen({ onBack }: { onBack?: () => void }) {
       <View style={{ flex: 1, minWidth: 120 }}><Title title="Bilheteria" subtitle={member?.name} /></View>
       {onBack && <AdminButton label="Voltar ao painel" variant="ghost" disabled={busy} onPress={onBack} />}
       <ThemeButton />
+      <AdminButton label="Atualizar jogos" icon={RefreshCw} iconOnly={!wide} variant="ghost" disabled={busy || !ready} onPress={() => void run(reload)} />
       <AdminButton label="Senha e sessões" icon={ShieldCheck} iconOnly={!wide} variant="ghost" disabled={busy} onPress={() => setSecurity(true)} />
       <AdminButton label="Sair" icon={LogOut} variant="ghost" disabled={busy} onPress={() => void run(signOut)} />
     </View>

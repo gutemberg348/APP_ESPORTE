@@ -31,6 +31,24 @@ async function audit(actorId, action, entityId, details = {}, tx = db) {
   await tx.auditLog.create({ data: { actorId, action, entityId, details } });
 }
 
+const canceledTicket = {
+  status: 'CANCELADO', assentoId: null, blocoEscolhido: null, fileiraEscolhida: null, assentoEscolhido: null,
+};
+
+async function releaseTicketStock(tx, ticket, counter) {
+  const stock = { [counter]: { decrement: 1 } };
+  await tx.alocacaoSetorPartidaIngressoV1.updateMany({
+    where: { id: ticket.alocacaoId, [counter]: { gt: 0 } },
+    data: { ...stock, versao: { increment: 1 } },
+  });
+  if (ticket.loteId) {
+    await tx.loteIngressoPartidaV1.updateMany({
+      where: { id: ticket.loteId, [counter]: { gt: 0 } },
+      data: stock,
+    });
+  }
+}
+
 async function cancelTicketsForDateChange(tx, actorId, partidaId, matchId) {
   const pendingOrders = await tx.pedidoIngressoV1.findMany({
     where: { partidaId, chaveBalcao: { not: null }, statusPagamento: 'PENDENTE' },
@@ -62,7 +80,7 @@ async function cancelTicketsForDateChange(tx, actorId, partidaId, matchId) {
   });
   const { count: counterTickets } = await tx.ingressoV1.updateMany({
     where: sold,
-    data: { status: 'CANCELADO', assentoId: null, blocoEscolhido: null, fileiraEscolhida: null, assentoEscolhido: null },
+    data: canceledTicket,
   });
   const stockByAllocation = new Map();
   for (const { alocacaoId, loteId, _count: { _all: quantity } } of stockByLot) {
@@ -1059,12 +1077,52 @@ export const ingressoV1OperacaoModel = {
     return serializable(db, tx => issueTicketInTransaction(tx, actorId, input));
   },
 
+  async deleteTicket(actorId, { id, reason }, client = db) {
+    return serializable(client, async tx => {
+      const tenantId = await getTenantId(tx);
+      const ticket = await tx.ingressoV1.findFirst({
+        where: { id, partida: { estadio: { tenantId } } },
+        include: { pedido: true },
+      });
+      if (!ticket) throw new AppError(404, 'INGRESSO_NAO_ENCONTRADO', 'Ingresso não encontrado.');
+      if (ticket.deletedAt) return { id, deletedAt: ticket.deletedAt };
+
+      const deletedAt = new Date();
+      const { pedido, status } = ticket;
+      const pendingCounterOrder = status === 'RESERVADO' && pedido?.chaveBalcao && pedido.statusPagamento === 'PENDENTE';
+      if (pendingCounterOrder) {
+        if (pedido.pagbankTentativa) {
+          throw new AppError(409, 'COUNTER_PAYMENT_IN_PROGRESS', 'Conclua ou confira o pagamento na maquininha antes de excluir o ingresso.');
+        }
+        await tx.gatewayIntent.updateMany({
+          where: { counterOrderId: pedido.id, cancelRequestedAt: null, state: { in: ['QUEUED', 'CREATING', 'PENDING'] } },
+          data: { cancelRequestedAt: deletedAt, nextAttemptAt: deletedAt, wakeVersion: { increment: 1 }, pixPayload: null, pixImage: null },
+        });
+        await closeCounterReservation(tx, pedido, 'CANCELADO', actorId);
+      } else if (status === 'VENDIDO' || status === 'RESERVADO') {
+        await releaseTicketStock(tx, ticket, status === 'VENDIDO' ? 'quantidadeVendida' : 'quantidadeReservada');
+      }
+      await tx.ingressoV1.update({
+        where: { id },
+        data: { deletedAt, ...(['VENDIDO', 'RESERVADO'].includes(status) ? canceledTicket : {}) },
+      });
+      await audit(actorId, 'INGRESSO_V1_EXCLUIDO', id, {
+        reason,
+        partidaId: ticket.partidaId,
+        pedidoId: ticket.pedidoId,
+        previousStatus: status,
+        seat: { block: ticket.blocoEscolhido, row: ticket.fileiraEscolhida, number: ticket.assentoEscolhido },
+      }, tx);
+      return { id, deletedAt };
+    });
+  },
+
   async cancelTicket(actorId, id) {
     const tenantId = await getTenantId();
     const current = await db.ingressoV1.findFirst({
       where: { id, partida: { estadio: { tenantId } } },
     });
-    if (!current) {
+    if (!current || current.deletedAt) {
       throw new AppError(404, 'INGRESSO_NAO_ENCONTRADO', 'Ingresso não encontrado.');
     }
     if (current.status === 'CANCELADO') {
@@ -1083,27 +1141,16 @@ export const ingressoV1OperacaoModel = {
 
     return db.$transaction(async (tx) => {
       const changed = await tx.ingressoV1.updateMany({
-        where: { id, status: current.status },
-        data: { status: 'CANCELADO', blocoEscolhido: null, fileiraEscolhida: null, assentoEscolhido: null },
+        where: { id, status: current.status, deletedAt: null },
+        data: canceledTicket,
       });
       if (!changed.count) {
         const latest = await tx.ingressoV1.findUniqueOrThrow({ where: { id }, include: ingressoInclude });
         if (latest.status === 'CANCELADO') return latest;
         throw new AppError(409, 'INGRESSO_STATUS_ALTERADO', 'O ingresso mudou durante o cancelamento. Confira a entrada registrada.');
       }
-      await tx.alocacaoSetorPartidaIngressoV1.update({
-        where: { id: current.alocacaoId },
-        data: {
-          quantidadeVendida: { decrement: 1 },
-          versao: { increment: 1 },
-        },
-      });
-
-      if (current.loteId) {
-        await tx.loteIngressoPartidaV1.update({
-          where: { id: current.loteId },
-          data: { quantidadeVendida: { decrement: 1 } },
-        });
+      if (current.status === 'VENDIDO' || current.status === 'RESERVADO') {
+        await releaseTicketStock(tx, current, current.status === 'VENDIDO' ? 'quantidadeVendida' : 'quantidadeReservada');
       }
 
       await audit(actorId, 'INGRESSO_V1_CANCELADO', id, { partidaId: current.partidaId }, tx);

@@ -73,7 +73,7 @@ export function AdminWithdrawalsPanel({ refreshKey }: { refreshKey: number }) {
   const totals = summary.data;
   const clubOwesCompany = (totals?.outstandingCents ?? 0) < 0;
   const showDeductions = !!totals && (totals.gatewayFeeCents > 0 || totals.refundedCents > 0);
-  const notYetAvailableCents = totals ? Math.max(0, totals.outstandingCents - totals.availableCents) : 0;
+  const blockedCents = totals ? Math.max(0, totals.outstandingCents - totals.availableCents) : 0;
   const requestsClosed = totals?.canRequestToday === false;
   const allowedDays = totals?.withdrawalWeekdays;
   useEffect(() => {
@@ -186,9 +186,9 @@ export function AdminWithdrawalsPanel({ refreshKey }: { refreshKey: number }) {
               : "Após descontar envios e acertar as vendas recebidas pelo time",
           },
           {
-            label: requestsClosed ? "Saldo para o próximo dia de saque" : "Disponível para sacar agora",
+            label: requestsClosed ? "Saldo para o próximo dia de saque" : "Disponível para sacar hoje",
             value: totals ? money(totals.availableToRequestCents) : "—",
-            hint: "Valor liberado após reservar os pedidos em análise",
+            hint: "Inclui vendas confirmadas hoje e desconta os pedidos em análise",
           },
           {
             label: "Pedidos em análise",
@@ -200,18 +200,20 @@ export function AdminWithdrawalsPanel({ refreshKey }: { refreshKey: number }) {
             value: totals ? money(totals.totalSentCents) : "—",
           },
         ]} />
-        {notYetAvailableCents > 0 && (
+        {blockedCents > 0 && (
           <Text style={{ color: colors.muted, fontSize: 13 }}>
-            {money(notYetAvailableCents)} do saldo a repassar ainda não está liberado para saque.
+            {money(blockedCents)} do saldo está em revisão ou com devolução em andamento.
           </Text>
         )}
       </View>
       {allowedDays && (
         <AdminNotice tone={requestsClosed ? "warning" : "neutral"}>
+          {totals?.nextRequestDate
+            ? `Saques fechados hoje. Próximo dia de saque · ${requestDateFormat.format(new Date(totals.nextRequestDate))}.`
+            : "Saques abertos hoje."}
           {allowedDays.length === weekdays.length
-            ? "Pedidos de saque permitidos todos os dias."
-            : `Dias para pedir saque · ${weekdays.filter((_, day) => allowedDays.includes(day)).join(", ")}.`}
-          {totals?.nextRequestDate && ` Próximo dia ${requestDateFormat.format(new Date(totals.nextRequestDate))}.`}
+            ? " A empresa permite pedidos todos os dias."
+            : ` Dias permitidos · ${weekdays.filter((_, day) => allowedDays.includes(day)).join(", ")}.`}
         </AdminNotice>
       )}
       <AdminNotice>

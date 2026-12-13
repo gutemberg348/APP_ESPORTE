@@ -12,6 +12,7 @@ import { useTheme } from '../theme/ThemeProvider';
 import { matchDate, messageOf } from '../utils/format';
 import { requestKey } from '../utils/payments';
 import { ApiError } from '../services/api';
+import { useStaffCatalog } from '../services/staff-catalog';
 import { Text } from './Typography';
 import { Panel } from './ui';
 import { AdminButton, AdminField, AdminSelect, AdminNotice } from './admin/AdminControls';
@@ -20,6 +21,7 @@ import { Sheet } from './Sheet';
 import { config } from '../config/env';
 import { defaultGate, parseStation, resolveStation, type Station } from '../utils/gate-station';
 import { GateV1History } from './GateV1History';
+import { AdminBadge } from './admin/AdminLayout';
 
 export function GateV1Panel() {
   const { token, member } = useSession(), { colors } = useTheme();
@@ -50,14 +52,14 @@ export function GateV1Panel() {
   const [historyApp, setHistoryApp] = useState(false);
   const appScope = selected?.source ? { partidaId: matchId, alocacaoId: allocationId } : sector?.appScope;
   const showAppHistory = !!selected?.source || !!sector?.appOnly || (!!appScope && historyApp);
-  async function load() {
+  async function load(background = false) {
     const sequence = ++catalogRequest.current;
-    setLoading(true);
+    if (!background) setLoading(true);
     try {
       const value = await gateV1Api.matches(token!, true);
       if (mounted.current && sequence === catalogRequest.current) { setMatches(value.filter(match => match.alocacoesSetor.length)); setCatalogReady(true); }
     } catch (err) {
-      if (mounted.current && sequence === catalogRequest.current) setError(messageOf(err));
+      if (!background && mounted.current && sequence === catalogRequest.current) setError(messageOf(err));
     } finally {
       if (mounted.current && sequence === catalogRequest.current) setLoading(false);
     }
@@ -79,6 +81,7 @@ export function GateV1Panel() {
     return () => { mounted.current = false; };
   }, [storageKey, stationKey]);
   useEffect(() => { void load(); return () => { catalogRequest.current++; }; }, [token]);
+  useStaffCatalog(token, () => { void load(true); });
 
   useEffect(() => {
     if (!storageReady || !catalogReady || loading) return;
@@ -104,7 +107,7 @@ export function GateV1Panel() {
     lock.current = true; setBusy(true);
     try {
       const ticket = await gateV1Api.inspect(token!, { ...scope, catracaId: gate.trim() || undefined, chaveQr: value });
-      if (mounted.current) { inspectedAt.current = station; setReview(ticket); setCredential(value); setInput(''); setScanner(false); }
+      if (mounted.current) { inspectedAt.current = station; setReview(ticket); setCredential(value); setInput(''); setScanner(false); setShowManual(false); }
     } catch (err) { if (mounted.current) setError(messageOf(err)); throw err; }
     finally { lock.current = false; if (mounted.current) setBusy(false); }
   }
@@ -144,9 +147,9 @@ export function GateV1Panel() {
       }
     } finally { lock.current = false; if (mounted.current) setBusy(false); }
   }
-  function openScanner() { clearReview(); setReadingMode('camera'); setScanner(true); }
+  function openScanner() { clearReview(); setShowManual(false); setReadingMode('camera'); setScanner(true); }
   function openManual() {
-    clearReview(); setReadingMode('manual'); setShowManual(true);
+    clearReview(); setScanner(false); setReadingMode('manual'); setShowManual(true);
     setManualRevision(current => current + 1);
   }
   function readManual() {
@@ -163,7 +166,7 @@ export function GateV1Panel() {
   }
   const canScan = !blocked && !editingStation && !!sector;
   const confirming = Boolean(review) && !pending;
-  const popupOpen = scanner || confirming || !!pending || !!result || !!registrationError;
+  const popupOpen = scanner || showManual || confirming || !!pending || !!result || !!registrationError;
   const title = pending ? (busy ? 'Registrando entrada' : 'Conferir registro')
     : result ? (result.duplicate ? 'Entrada já registrada' : 'Entrada confirmada')
     : registrationError ? 'Entrada não registrada' : review ? 'Conferir ingresso' : 'Ler ingresso';
@@ -182,7 +185,7 @@ export function GateV1Panel() {
       }).catch(err => setError(messageOf(err))).finally(() => { lock.current = false; setBusy(false); });
     }} />}
   </View> : confirming ? <View style={{ gap: 8 }}>
-    <AdminButton primary icon={Check} label="Registrar entrada" loading={busy} onPress={() => void admit()} />
+    <AdminButton primary icon={Check} size="large" label="Registrar entrada" loading={busy} onPress={() => void admit()} />
     <AdminButton variant="ghost" label="Cancelar leitura" disabled={busy} onPress={clearReview} />
   </View> : result || registrationError ? <View style={{ gap: 8 }}>
     <AdminButton primary icon={readingMode === 'manual' ? KeyboardIcon : readingMode === 'image' ? ImagePlus : Camera}
@@ -229,24 +232,16 @@ export function GateV1Panel() {
           setDraft(null);
         }} />
       </View>}
-      {(editingStation || !catalogReady) && <AdminButton label="Atualizar escala" icon={RefreshCw} variant="ghost"
-        loading={loading} disabled={busy || readingImage || !!pending} onPress={() => { clearReview(); void load(); }} />}
+      <AdminButton label="Atualizar escala" icon={RefreshCw} variant="ghost"
+        loading={loading} disabled={busy || readingImage || !!pending} onPress={() => { clearReview(); void load(); }} />
     </Panel>
     {!editingStation && <Panel style={{ gap: 12 }}>
       <Text heading style={{ color: colors.text, fontWeight: '700', fontSize: 19 }}>Conferir ingresso</Text>
       <AdminButton label="Escanear com a câmera" size="large" icon={Camera} primary disabled={!canScan} onPress={openScanner} />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         <View style={{ flexGrow: 1 }}><AdminButton label="Ler imagem" icon={ImagePlus} loading={readingImage} disabled={!canScan} onPress={() => void image()} /></View>
-        <View style={{ flexGrow: 1 }}><AdminButton label={showManual ? 'Ocultar código' : 'Código ou USB'} icon={KeyboardIcon} disabled={!canScan}
-          onPress={() => showManual ? setShowManual(false) : openManual()} /></View>
+        <View style={{ flexGrow: 1 }}><AdminButton label="Código ou USB" icon={KeyboardIcon} disabled={!canScan} onPress={openManual} /></View>
       </View>
-      {showManual && <View style={{ gap: 10 }}>
-        <AdminField key={manualRevision} label="Código do ingresso" value={input} onChange={setInput} autoFocus autoCapitalize="none" autoCorrect={false}
-          maxLength={2070} editable={canScan} returnKeyType="go" onSubmitEditing={readManual}
-          hint="Digite ou use o leitor USB em modo teclado." />
-        <AdminButton label="Consultar ingresso" icon={ScanLine} primary loading={busy && !pending}
-          disabled={!canScan || !input.trim()} onPress={readManual} />
-      </View>}
     </Panel>}
     {!!error && !popupOpen && <AdminNotice tone="error">{error}</AdminNotice>}
     {!storageReady && !loading && !!error && <AdminButton label="Recuperar estado da portaria" onPress={() => void restore()} />}
@@ -257,14 +252,29 @@ export function GateV1Panel() {
     {history && <GateV1History refreshKey={revision} source={showAppHistory ? 'app' : undefined}
       partidaId={(showAppHistory ? appScope?.partidaId : matchId) || undefined} alocacaoId={(showAppHistory ? appScope?.alocacaoId : allocationId) || undefined} />}
 
-    {popupOpen && <Sheet visible title={title} footer={popupFooter} closeDisabled={busy || !!pending}
-      onClose={() => { setScanner(false); clearReview(); }}>
+    {popupOpen && <Sheet visible centered title={title} footer={popupFooter} closeDisabled={busy || !!pending}
+      onClose={() => { setScanner(false); setShowManual(false); clearReview(); }}>
       {scanner && <QrScannerContent ticketMode instructions="Enquadre o QR ou o código de barras." placeholder="QR ou código do ingresso" manualLabel="Consultar ingresso" onRead={inspect} />}
-      {confirming && review && <Panel style={{ gap: 8 }}>
-        <Text style={{ color: colors.text, fontSize: 21, fontWeight: '700' }}>{review.nomeTitular || 'Ingresso válido para conferência'}</Text>
+      {showManual && <View style={{ gap: 12 }}>
+        <AdminField key={manualRevision} label="Código do ingresso" value={input} onChange={setInput} autoFocus autoCapitalize="none" autoCorrect={false}
+          maxLength={2070} editable={canScan} returnKeyType="go" onSubmitEditing={readManual}
+          hint="Digite ou use o leitor USB em modo teclado." />
+        <AdminButton label="Consultar ingresso" icon={ScanLine} primary size="large" loading={busy}
+          disabled={!canScan || !input.trim()} onPress={readManual} />
+      </View>}
+      {confirming && review && <Panel style={{ gap: 11, padding: 18 }}>
+        <AdminBadge label="Aguardando confirmação" tone="warning" />
+        <Text style={{ color: colors.text, fontSize: 24, fontWeight: '700' }}>{review.nomeTitular || 'Ingresso válido para conferência'}</Text>
         {!!review.cpfFinal && review.nomeTitular !== `CPF final ${review.cpfFinal}` && <Text style={{ color: colors.muted }}>CPF final {review.cpfFinal}</Text>}
-        <Text style={{ color: colors.muted }}>{review.alocacao.setor.nome} · {review.remainingQuantity !== undefined
-          ? `${review.remainingQuantity} entrada(s) disponível(is)` : review.blocoEscolhido ? `Bloco ${review.blocoEscolhido} · Fileira ${review.fileiraEscolhida} · Assento ${review.assentoEscolhido}` : 'Assento livre'}</Text>
+        <View style={{ flexDirection: 'row', gap: 8, borderTopWidth: 1, borderColor: colors.border, paddingTop: 12 }}>
+          <MapPin size={18} color={colors.primary} />
+          <View style={{ flex: 1, gap: 5 }}>
+            <Text style={{ color: colors.text, fontWeight: '600' }}>{review.partida.timeMandante} × {review.partida.timeVisitante}</Text>
+            <Text style={{ color: colors.muted }}>{review.alocacao.setor.nome} · {gate}</Text>
+            <Text style={{ color: colors.muted }}>{review.remainingQuantity !== undefined
+              ? `${review.remainingQuantity} entrada(s) disponível(is)` : review.blocoEscolhido ? `Bloco ${review.blocoEscolhido} · Fileira ${review.fileiraEscolhida} · Assento ${review.assentoEscolhido}` : 'Assento livre'}</Text>
+          </View>
+        </View>
         {!!review.alocacao.setor.instrucaoAcomodacao && <Text style={{ color: colors.muted }}>{review.alocacao.setor.instrucaoAcomodacao}</Text>}
         <Text style={{ color: colors.subtle, fontSize: 12 }}>Confira o titular e registre a entrada.</Text>
       </Panel>}

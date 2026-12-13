@@ -1,10 +1,10 @@
 import type { Match } from '@nacional/shared/types';
-import { adminApi, type AdminTicketRow } from '../../../services/admin';
+import { adminApi, type AdminTicketRow, type TicketSelection } from '../../../services/admin';
 import { AppTicketActions, type SaleCallbacks } from '../AdminSalesReport';
 import { PrintedTicketPresentation } from '../../TicketPresentation';
 import React, { useEffect, useState, useRef } from 'react';
 import { View, Pressable, Image } from 'react-native';
-import { Ban, QrCode } from 'lucide-react-native';
+import { Check, Trash2 } from 'lucide-react-native';
 import { Button } from '../../ui';
 import { Text } from '../../Typography';
 import { Sheet } from '../../Sheet';
@@ -12,6 +12,7 @@ import {
   AdminButton,
   AdminField,
   AdminFormGrid,
+  AdminMenu,
   AdminNotice,
   AdminSection,
   AdminSelect,
@@ -40,6 +41,11 @@ type Props = {
   refreshKey: number;
 };
 
+const keyOf = (item: Pick<TicketSelection, 'channel' | 'id'>) => item.channel + ':' + item.id;
+const selectTicket = (entry: AdminTicketRow): TicketSelection => entry.channel === 'app'
+  ? { channel: 'app', id: entry.ticket.id, revision: entry.ticket.revision }
+  : { channel: 'counter', id: entry.ticket.id };
+
 export function IngressosEmitidosV1Panel({
   token,
   busy,
@@ -55,6 +61,7 @@ export function IngressosEmitidosV1Panel({
   const [partidas, setPartidas] = useState<PartidaIngressoV1[]>([]);
   const [filtroPartidaId, setFiltroPartidaId] = useState(initialPartidaId ? 'game:' + initialPartidaId : '');
   const [search, setSearch] = useState('');
+  const [deleted, setDeleted] = useState('exclude');
   const [pages, setPages] = useState<string[]>([]);
   const [next, setNext] = useState<string | null>(null);
   const cursor = pages.at(-1) || '';
@@ -64,6 +71,14 @@ export function IngressosEmitidosV1Panel({
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
   const [bilheteVisivel, setBilheteVisivel] = useState<IngressoEmitidoV1 | null>(null);
+  const [ticketToDelete, setTicketToDelete] = useState<IngressoEmitidoV1 | null>(null);
+  const [deleteReason, setDeleteReason] = useState('');
+  const [deleteError, setDeleteError] = useState('');
+  const [selection, setSelection] = useState<Map<string, TicketSelection>>(() => new Map());
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkReason, setBulkReason] = useState('');
+  const [bulkProgress, setBulkProgress] = useState<number | null>(null);
+  const [selectingAll, setSelectingAll] = useState(false);
 
   // Estado do formulário de emissão
   const [partidaId, setPartidaId] = useState('');
@@ -79,12 +94,16 @@ export function IngressosEmitidosV1Panel({
   const [assentoEscolhido, setAssentoEscolhido] = useState<number | null>(null);
   const [formError, setFormError] = useState('');
 
+  function directoryFilters(targetPartidaId = filtroPartidaId) {
+    const [channel, matchId] = targetPartidaId.split(':');
+    return { channel: channel === 'game' ? '' : channel || '', matchId: matchId || '', search: search.trim() };
+  }
+
   async function load(targetPartidaId = filtroPartidaId) {
     const current = ++revision.current;
     setLoading(true);
     try {
-      const [channel, matchId] = targetPartidaId.split(':');
-      const result = await adminApi.ticketDirectory(token, { channel: channel === 'game' ? '' : channel || '', matchId: matchId || '', search: search.trim(), cursor });
+      const result = await adminApi.ticketDirectory(token, { ...directoryFilters(targetPartidaId), cursor, deleted });
       if (current !== revision.current) return;
       setRows(result.items);
       setNext(result.next);
@@ -100,7 +119,7 @@ export function IngressosEmitidosV1Panel({
     setLoading(true); setNext(null); setRows([]);
     const timer = setTimeout(() => void load(filtroPartidaId), search.trim() ? 250 : 0);
     return () => { clearTimeout(timer); revision.current++; };
-  }, [token, filtroPartidaId, refreshKey, search, cursor]);
+  }, [token, filtroPartidaId, refreshKey, search, cursor, deleted]);
 
   useEffect(() => {
     let active = true;
@@ -113,6 +132,7 @@ export function IngressosEmitidosV1Panel({
     if (initialPartidaId) {
       setFiltroPartidaId('game:' + initialPartidaId);
       setPages([]);
+      setSelection(new Map());
     }
   }, [initialPartidaId]);
 
@@ -265,6 +285,114 @@ export function IngressosEmitidosV1Panel({
     }
   }
 
+  async function excluir() {
+    if (!ticketToDelete || deleteReason.trim().length < 5 || busy || issuing.current) return;
+    issuing.current = true;
+    onBusy(true);
+    setDeleteError('');
+    try {
+      await ingressoV1Api.excluirIngresso(token, ticketToDelete.id, deleteReason.trim());
+      setTicketToDelete(null);
+      await load();
+      onNotice('Ingresso excluído. Consulte o histórico no filtro de situação do registro.');
+    } catch (error) {
+      setDeleteError(messageOf(error));
+    } finally {
+      issuing.current = false;
+      onBusy(false);
+    }
+  }
+
+  const pageSelection = rows.filter(entry => !entry.ticket.deletedAt).map(selectTicket);
+  const pageSelected = pageSelection.length > 0 && pageSelection.every(item => selection.has(keyOf(item)));
+
+  function toggleTickets(items: TicketSelection[], checked: boolean) {
+    setSelection(current => {
+      const changed = new Map(current);
+      for (const item of items) {
+        if (checked) changed.set(keyOf(item), item);
+        else changed.delete(keyOf(item));
+      }
+      return changed;
+    });
+  }
+
+  async function selectAllTickets() {
+    if (busy || issuing.current) return;
+    issuing.current = true;
+    setSelectingAll(true);
+    onBusy(true);
+    try {
+      const snapshot = new Map<string, TicketSelection>();
+      const filters = directoryFilters();
+      let nextPage = '';
+      do {
+        const result = await adminApi.ticketSelection(token, { ...filters, cursor: nextPage, limit: '100' });
+        for (const item of result.items) snapshot.set(keyOf(item), item);
+        nextPage = result.next || '';
+      } while (nextPage);
+      setSelection(snapshot);
+    } catch (error) {
+      onError(messageOf(error));
+    } finally {
+      setSelectingAll(false);
+      issuing.current = false;
+      onBusy(false);
+    }
+  }
+
+  async function excludeSelection() {
+    if (busy || issuing.current || !selection.size || bulkReason.trim().length < 5) return;
+    issuing.current = true;
+    onBusy(true);
+    setBulkProgress(0);
+    const remaining = new Map(selection);
+    const items = [...remaining.values()];
+    const failedMessages = new Set<string>();
+    let removed = 0;
+    let failed = 0;
+    try {
+      for (let start = 0; start < items.length; start += 25) {
+        const results = await adminApi.deleteTickets(token, items.slice(start, start + 25), bulkReason.trim());
+        for (const result of results) {
+          remaining.delete(keyOf(result));
+          if (result.deleted) removed++;
+          else { failed++; failedMessages.add(result.message); }
+        }
+        setBulkProgress(removed + failed);
+      }
+    } catch (error) {
+      failedMessages.add(messageOf(error));
+    } finally {
+      setSelection(remaining);
+      setBulkOpen(false);
+      setBulkProgress(null);
+      if (pages.length) setPages([]);
+      else await load();
+      if (removed) onNotice(removed === 1 ? '1 ingresso excluído.' : `${removed} ingressos excluídos.`);
+      if (failed || remaining.size) {
+        const details = [...failedMessages].slice(0, 2).join(' ');
+        const pending = remaining.size ? ` ${remaining.size} seguem selecionados para conferência.` : '';
+        onError(`${failed + remaining.size} ingresso(s) sem exclusão confirmada.${pending} ${details}`);
+      }
+      issuing.current = false;
+      onBusy(false);
+    }
+  }
+
+  function selectionCell(entry: AdminTicketRow) {
+    if (entry.ticket.deletedAt) return null;
+    const item = selectTicket(entry);
+    const checked = selection.has(keyOf(item));
+    const name = entry.channel === 'app' ? entry.ticket.user.name : entry.ticket.nomeTitular || entry.ticket.codigoPortaria;
+    return <Pressable accessibilityRole="checkbox" accessibilityLabel={`Selecionar ingresso de ${name}`} accessibilityState={{ checked, disabled: busy }} aria-checked={checked}
+      hitSlop={10} disabled={busy} onPress={() => toggleTickets([item], !checked)}
+      style={{ width: 22, height: 22, borderRadius: 5, borderWidth: 1, borderColor: checked ? colors.primary : colors.muted, backgroundColor: checked ? colors.primaryStrong : colors.surface, alignItems: 'center', justifyContent: 'center' }}>
+      {checked && <Check size={15} color={colors.onPrimary} />}
+    </Pressable>;
+  }
+  const multiplePages = !!next || pages.length > 0;
+
   const ocupadosNaFileira = new Set(
     (mapaBloco?.assentosOcupados || [])
       .filter((o) => o.fileira === fileiraEscolhida)
@@ -277,7 +405,8 @@ export function IngressosEmitidosV1Panel({
     <View style={{ gap: 18 }}>
       <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 12, flexWrap: 'wrap' }}>
         <View style={{ flex: 1, minWidth: 240 }}>
-          <AdminField label="Buscar ingresso" maxLength={100} placeholder="Nome, e-mail, código ou pedido" value={search} onChange={value => { setSearch(value); setPages([]); }} />
+          <AdminField label="Buscar ingresso" maxLength={100} placeholder="Nome, e-mail, código ou pedido" value={search} editable={!busy}
+            onChange={value => { setSearch(value); setPages([]); setSelection(new Map()); }} />
         </View>
         <View style={{ flex: 1, minWidth: 240 }}>
           <AdminSelect
@@ -292,16 +421,43 @@ export function IngressosEmitidosV1Panel({
                 label: `${p.timeMandante} × ${p.timeVisitante} (${p.estadio.nomePopular || p.estadio.nome})`,
               })),
             ]}
-            onChange={value => { setFiltroPartidaId(value); setPages([]); }}
+            onChange={value => { setFiltroPartidaId(value); setPages([]); setSelection(new Map()); }}
+          />
+        </View>
+        <View style={{ flex: 1, minWidth: 200 }}>
+          <AdminSelect
+            label="Situação do registro"
+            value={deleted}
+            disabled={busy}
+            options={[
+              { value: 'exclude', label: 'Lista principal' },
+              { value: 'only', label: 'Excluídos' },
+              { value: 'all', label: 'Todos' },
+            ]}
+            onChange={value => { setDeleted(value); setPages([]); setSelection(new Map()); }}
           />
         </View>
       </View>
 
+      {deleted !== 'only' && (pageSelection.length > 0 || selection.size > 0) && (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+          <AdminButton label={pageSelected ? 'Desmarcar esta página' : multiplePages ? 'Selecionar esta página' : 'Selecionar todos os resultados'} disabled={busy || loading || !pageSelection.length}
+            onPress={() => toggleTickets(pageSelection, !pageSelected)} />
+          {multiplePages && <AdminButton label="Selecionar todos os resultados" loading={selectingAll} disabled={busy || loading}
+            onPress={() => void selectAllTickets()} />}
+          {selection.size > 0 && <>
+            <AdminButton label={`Excluir selecionados (${selection.size})`} icon={Trash2} variant="danger-outline" disabled={busy}
+              onPress={() => { setBulkReason(''); setBulkOpen(true); }} />
+            <AdminButton label="Limpar seleção" variant="ghost" disabled={busy} onPress={() => setSelection(new Map())} />
+          </>}
+        </View>
+      )}
       <AdminTable
         loading={loading}
         minWidth={680}
         empty={search.trim() ? "Nenhum ingresso encontrado para a busca." : "Nenhum ingresso emitido para esta seleção."}
         columns={[
+          ...(deleted !== 'only' ? [{ label: 'Seleção', width: 65 }] : []),
           { label: 'Titular / Jogo', flex: 1.8 },
           { label: 'Setor e Assento', flex: 1.6 },
           { label: 'Situação', width: 135 },
@@ -312,12 +468,13 @@ export function IngressosEmitidosV1Panel({
             const ticket = entry.ticket;
             const status = ticket.deletedAt ? 'Excluído' : { ISSUED: 'Emitido', USED: 'Utilizado', PENDING: 'Aguardando pagamento', EXPIRED: 'Expirado', CANCELED: 'Cancelado' }[ticket.status];
             return { id: 'app:' + ticket.id, cells: [
+              ...(deleted !== 'only' ? [selectionCell(entry)] : []),
               <View style={{ gap: 4 }}><Text style={{ color: colors.text }}>{ticket.user.name}</Text>
                 <Text selectable style={{ color: colors.muted, fontSize: 11 }}>{ticket.user.email}</Text>
                 <Text style={{ color: colors.muted, fontSize: 12 }}>{ticket.match.homeTeam} × {ticket.match.awayTeam}</Text><AdminBadge label="App do torcedor" /></View>,
               <View style={{ gap: 4 }}><Text style={{ color: colors.text }}>{ticket.quantity} × {ticket.sector.name}</Text>
                 <Text selectable style={{ color: colors.subtle, fontSize: 10 }}>{ticket.id}</Text></View>,
-              <View style={{ gap: 4 }}><AdminBadge label={status} tone={ticket.deletedAt ? 'danger' : ticket.payment ? 'success' : 'neutral'} /><Text style={{ color: colors.muted, fontSize: 12 }}>{money(ticket.priceCents)}{ticket.payment?.method === 'FREE' ? ' · Cortesia' : ticket.payment ? ' · Recebido' : ''}</Text></View>,
+              <View style={{ gap: 4 }}><AdminBadge label={status} tone={ticket.deletedAt || ticket.status === 'CANCELED' ? 'danger' : ticket.payment ? 'success' : 'neutral'} /><Text style={{ color: colors.muted, fontSize: 12 }}>{money(ticket.priceCents)}{ticket.payment?.method === 'FREE' ? ' · Cortesia' : ticket.payment ? ' · Recebido' : ''}</Text></View>,
               <AppTicketActions ticket={ticket} busy={busy || loading} {...appActions} />,
             ] };
           }
@@ -326,6 +483,7 @@ export function IngressosEmitidosV1Panel({
           return {
             id: 'counter:' + row.id,
             cells: [
+              ...(deleted !== 'only' ? [selectionCell(entry)] : []),
               <Pressable
                 accessibilityRole="button"
                 onPress={() => setBilheteVisivel(row)}
@@ -364,9 +522,9 @@ export function IngressosEmitidosV1Panel({
               </View>,
               <View style={{ gap: 2 }}>
                 <AdminBadge
-                  label={row.status}
+                  label={row.deletedAt ? 'Excluído' : row.status}
                   tone={
-                    row.status === 'VENDIDO'
+                    row.deletedAt ? 'danger' : row.status === 'VENDIDO'
                       ? 'success'
                       : row.status === 'UTILIZADO'
                         ? 'warning'
@@ -377,27 +535,14 @@ export function IngressosEmitidosV1Panel({
                   {row.codigoPortaria}
                 </Text>
               </View>,
-              <View style={{ flexDirection: 'row', gap: 6 }}>
-                <AdminButton
-                  label="Ver bilhete"
-                  icon={QrCode}
-                  iconOnly
-                  size="small"
-                  disabled={busy}
-                  onPress={() => setBilheteVisivel(row)}
-                />
-                {row.status === 'VENDIDO' && (
-                  <AdminButton
-                    label="Cancelar"
-                    icon={Ban}
-                    iconOnly
-                    variant="danger"
-                    size="small"
-                    disabled={busy}
-                    onPress={() => void cancelar(row)}
-                  />
-                )}
-              </View>,
+              <AdminMenu disabled={busy || loading} items={[
+                { label: 'Ver bilhete', onPress: () => setBilheteVisivel(row) },
+                ...(!row.deletedAt && row.status === 'VENDIDO' ? [{ label: 'Cancelar ingresso', danger: true, onPress: () => void cancelar(row) }] : []),
+                ...(!row.deletedAt ? [{
+                  label: 'Excluir ingresso', danger: true,
+                  onPress: () => { setDeleteReason(''); setDeleteError(''); setTicketToDelete(row); },
+                }] : []),
+              ]} />,
             ],
           };
         })}
@@ -407,6 +552,29 @@ export function IngressosEmitidosV1Panel({
         <AdminButton label="Anterior" disabled={busy || loading || !pages.length} onPress={() => setPages(previous => previous.slice(0, -1))} />
         <AdminButton label="Próxima" disabled={busy || loading || !next} onPress={() => { if (next) setPages(previous => [...previous, next]); }} />
       </View>}
+      {bulkOpen && (
+        <Sheet visible centered title={`Excluir ${selection.size} ${selection.size === 1 ? 'ingresso' : 'ingressos'}`} closeDisabled={busy}
+          onClose={() => setBulkOpen(false)}>
+          <AdminNotice tone="warning">
+            Os ingressos selecionados saem da lista principal e os códigos deixam de liberar entrada. Pagamentos e entradas registradas ficam no histórico. Ao excluir um ingresso de uma reserva pendente da bilheteria, o pedido inteiro é cancelado.
+          </AdminNotice>
+          <AdminField label="Motivo da exclusão em lote" value={bulkReason} onChange={setBulkReason} editable={!busy} maxLength={500} multiline required />
+          {bulkProgress !== null && <AdminNotice>{bulkProgress} de {selection.size} processados.</AdminNotice>}
+          <AdminButton label="Confirmar exclusão em lote" variant="danger" loading={busy} disabled={bulkReason.trim().length < 5}
+            onPress={() => void excludeSelection()} />
+        </Sheet>
+      )}
+      {ticketToDelete && (
+        <Sheet visible title="Excluir ingresso da bilheteria" closeDisabled={busy} onClose={() => setTicketToDelete(null)}>
+          <AdminNotice tone="warning">
+            O ingresso de {ticketToDelete.nomeTitular || 'torcedor'} sai da lista principal. O histórico de pagamento e as entradas registradas ficam guardados.
+            {ticketToDelete.status === 'RESERVADO' && ticketToDelete.pedido?.statusPagamento === 'PENDENTE' && ' A confirmação também cancela a reserva pendente desse pedido.'}
+          </AdminNotice>
+          <AdminField label="Motivo da exclusão" value={deleteReason} onChange={setDeleteReason} editable={!busy} maxLength={500} multiline required />
+          {!!deleteError && <AdminNotice tone="error">{deleteError}</AdminNotice>}
+          <AdminButton label="Confirmar exclusão" variant="danger" loading={busy} disabled={deleteReason.trim().length < 5} onPress={() => void excluir()} />
+        </Sheet>
+      )}
       {modalOpen && (
         <Sheet
           visible
@@ -771,7 +939,8 @@ export function IngressosEmitidosV1Panel({
                 />
               </View>
 
-              {bilheteVisivel.status === 'VENDIDO' && bilheteVisivel.chaveQr && <PrintedTicketPresentation qr={bilheteVisivel.chaveQr} code={bilheteVisivel.codigoPortaria} />}
+              {bilheteVisivel.deletedAt && <AdminNotice tone="warning">Ingresso excluído. Disponível para consulta do histórico.</AdminNotice>}
+              {!bilheteVisivel.deletedAt && bilheteVisivel.status === 'VENDIDO' && bilheteVisivel.chaveQr && <PrintedTicketPresentation qr={bilheteVisivel.chaveQr} code={bilheteVisivel.codigoPortaria} />}
 
               {!!bilheteVisivel.alocacao.setor.instrucaoAcomodacao && (
                 <Text style={{ color: colors.text, fontSize: 12 }}>

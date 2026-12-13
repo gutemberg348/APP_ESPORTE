@@ -318,7 +318,7 @@ test(
       },
     );
     await t.test(
-      "estimated fees stay outside transferable funds; actual gateway fee reconciles by delta once",
+      "confirmed receipts are available with the estimated fee and reconcile by delta once",
       async () => {
         const before = await store.summary(),
           { ticket, payment, financial } = await receipt({
@@ -327,7 +327,7 @@ test(
           });
         assert.equal(
           (await store.summary()).availableCents,
-          before.availableCents,
+          before.availableCents + financial.clubCents,
         );
         assert.equal(financial.feeSource, "ESTIMATED");
         const actual = await db.$transaction((tx) =>
@@ -339,6 +339,7 @@ test(
         );
         assert.equal(actual.gatewayFeeCents, 99);
         assert.equal(actual.clubCents, 8911);
+        assert.equal((await store.summary()).availableCents, before.availableCents + actual.clubCents);
         const delta = await db.ticketFinancialEntry.aggregate({
           where: { financialId: financial.id },
           _sum: {

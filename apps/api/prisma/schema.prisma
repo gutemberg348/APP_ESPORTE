@@ -1434,6 +1434,7 @@ model IngressoV1 {
   codigoPortaria   String           @unique @default(dbgenerated("ingresso_v1_novo_codigo()")) @db.VarChar(19)
   admission        AdmissionV1?
   utilizadoEm      DateTime?
+  deletedAt        DateTime?
   catracaId        String?          @db.VarChar(50)
   criadoEm         DateTime         @default(now())
   atualizadoEm     DateTime         @updatedAt

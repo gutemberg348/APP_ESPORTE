@@ -7,6 +7,8 @@ import { accountDetailSchema, accountUpdateSchema } from '../validators/accounts
 const query = (url) => Object.fromEntries(url.searchParams);
 export const adminController = {
   ticketDirectory: async ({ user, url }) => ({ data: await adminService.ticketDirectory(user, schemas.ticketDirectorySchema.parse(query(url))) }),
+  ticketSelection: async ({ user, url }) => ({ data: await adminService.ticketSelection(user, schemas.ticketDirectorySchema.parse(query(url))) }),
+  deleteTickets: async ({ user, body }) => ({ data: await adminService.deleteTickets(user, schemas.ticketBulkDeleteSchema.parse(body)) }),
   overview: async ({ user }) => ({ data: await adminService.overview(user) }),
   salesReport: async ({ user, url }) => ({ data: await adminService.salesReport(user, schemas.salesReportSchema.parse(query(url))) }),
   admissionHistory: async ({ user, url }) => ({ data: await adminService.admissionHistory(user, schemas.admissionHistorySchema.parse(query(url))) }),

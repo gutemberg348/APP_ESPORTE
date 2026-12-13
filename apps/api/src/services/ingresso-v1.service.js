@@ -66,6 +66,7 @@ export const ingressoV1Service = {
   },
   emitirIngresso: guard((actorId, input) => ingressoV1OperacaoModel.issueTicket(actorId, input)),
   cancelarIngresso: guard((actorId, { id }) => ingressoV1OperacaoModel.cancelTicket(actorId, id)),
+  excluirIngresso: guard((actorId, input) => ingressoV1OperacaoModel.deleteTicket(actorId, input)),
 
   // Portaria V1
   inspecionarPortaria: (user, input) => {

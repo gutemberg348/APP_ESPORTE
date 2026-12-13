@@ -7,6 +7,7 @@ import {
   estadioV1DeleteSchema,
   estadioV1QuerySchema,
   estadioV1UpdateSchema,
+  ingressoV1DeleteSchema,
   ingressoV1EmitirSchema,
   ingressosV1QuerySchema,
   mapaBlocoV1QuerySchema,
@@ -123,6 +124,9 @@ export const ingressoV1Controller = {
   }),
   cancelarIngresso: async ({ user, body }) => ({
     data: await ingressoV1Service.cancelarIngresso(user, estadioV1DeleteSchema.parse(body)),
+  }),
+  excluirIngresso: async ({ user, body }) => ({
+    data: await ingressoV1Service.excluirIngresso(user, ingressoV1DeleteSchema.parse(body)),
   }),
 
   // Portaria V1

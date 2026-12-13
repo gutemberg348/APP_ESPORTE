@@ -39,10 +39,19 @@ export const adminQuerySchema = paginationSchema.extend({ search: z.string().tri
 export const ticketDirectorySchema = z.object({
   search: z.string().trim().max(100).optional(), matchId: z.uuid().optional(),
   channel: z.enum(['app', 'counter']).optional(), limit: z.coerce.number().int().min(1).max(100).default(25),
+  deleted: z.enum(['exclude', 'only', 'all']).default('exclude'),
   cursor: z.string().max(100).refine(value => {
     const parts = value.split('|');
     return parts.length === 3 && z.iso.datetime().safeParse(parts[0]).success && z.uuid().safeParse(parts[1]).success && ['app', 'counter'].includes(parts[2]);
   }).optional(),
+}).strict();
+export const ticketBulkDeleteSchema = z.object({
+  items: z.array(z.discriminatedUnion('channel', [
+    z.object({ channel: z.literal('app'), id: z.uuid(), revision: saleIdentity.revision }).strict(),
+    z.object({ channel: z.literal('counter'), id: z.uuid() }).strict(),
+  ])).min(1).max(25).refine(items => new Set(items.map(item => item.channel + ':' + item.id)).size === items.length,
+    'Selecione cada ingresso uma única vez.'),
+  reason: z.string().trim().min(5).max(500),
 }).strict();
 const reportFields = {
   limit: z.coerce.number().int().min(1).max(100).default(25),

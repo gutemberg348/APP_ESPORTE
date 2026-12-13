@@ -448,6 +448,7 @@ export interface IngressoEmitidoV1 {
   chaveQr: string;
   codigoPortaria: string;
   utilizadoEm?: string | null;
+  deletedAt?: string | null;
   catracaId?: string | null;
   criadoEm: string;
   atualizadoEm: string;
@@ -715,5 +716,7 @@ export const ingressoV1Api = {
   ) => request<IngressoEmitidoV1>('/ingresso-v1/ingressos/emitir', { token, method: 'POST', body }),
   cancelarIngresso: (token: string, id: string) =>
     request<IngressoEmitidoV1>('/ingresso-v1/ingressos/cancelar', { token, method: 'POST', body: { id } }),
+  excluirIngresso: (token: string, id: string, reason: string) =>
+    request<{ id: string; deletedAt: string }>('/ingresso-v1/ingressos', { token, method: 'DELETE', body: { id, reason } }),
 
 };

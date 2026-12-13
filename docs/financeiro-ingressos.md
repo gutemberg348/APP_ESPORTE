@@ -8,7 +8,7 @@ Implementado em 09/11/2026. Menu **Admin → Financeiro**, com Repasses, Por pag
 
 - Empresa: **10%**; time: **90%**.
 - Base inicial: **líquido após taxa do gateway**. O admin também pode escolher comissão sobre o bruto; nesse modo a tarifa reduz a parte do time.
-- Dia inicial do repasse: **sexta-feira**, editável nas configurações.
+- Dias de saque definidos pela empresa em **Financeiro → Configurações**.
 - Envio ao time: **manual**. Nenhuma rota cria Pix de transferência, saque ou split automático para o clube.
 - Taxa prevista: percentual e valor fixo configuráveis. Não foi inventada uma tarifa contratual: os campos começam em zero até você informar o contrato.
 
@@ -35,7 +35,7 @@ A taxa fixa é por cobrança, não multiplicada pela quantidade de ingressos do 
 
 No Asaas, o processador consulta a cobrança autenticada, confere identidade/cliente/valor e usa `value - netValue` como tarifa da cobrança. A emissão continua dependendo de `RECEIVED`; `CONFIRMED` não disponibiliza os valores. [Dados e eventos oficiais](https://docs.asaas.com/docs/webhook-para-cobrancas).
 
-Enquanto a tarifa não puder ser conciliada, o recebimento fica com origem **ESTIMATED** e sua parte não é liberada para repasse. Quando chegar a tarifa efetiva, a apuração é corrigida por um lançamento de diferença, sem duplicar a venda. Em recebimento manual, a tela pede a taxa efetivamente paga; deixe zero para caixa ou transferência sem tarifa.
+Enquanto a tarifa não puder ser conciliada, o recebimento fica com origem **ESTIMATED**. A venda confirmada entra no saldo disponível com a tarifa estimada, desde que o recebimento esteja livre de bloqueio. Quando chegar a tarifa efetiva, a apuração é corrigida por um lançamento de diferença, sem duplicar a venda. Em recebimento manual, a tela pede a taxa efetivamente paga; deixe zero para caixa ou transferência sem tarifa.
 
 As configurações são capturadas ao reservar. Alterar o percentual hoje não muda a regra guardada em uma reserva ou venda anterior. Uma nova geração de reserva cancelada/expirada recebe a regra atual. Cortesias de valor zero não geram saldo financeiro.
 
@@ -48,7 +48,7 @@ As configurações são capturadas ao reservar. Alterar o percentual hoje não m
 
 Se o valor enviado for todo o saldo liberado, esse saldo fica **zerado**. Se for parcial, o restante continua pendente. A comissão acumulada da empresa e o histórico das vendas não são apagados. Esse número da empresa é apuração operacional acumulada, não consulta do saldo bancário ou controle de saques da empresa.
 
-O painel avisa quando há saldo disponível e destaca o vencimento semanal. É um aviso dentro do admin enquanto aberto, com atualização periódica; não há push, email ou execução automática no dia do repasse. Você pode registrar um envio antes do dia configurado.
+O painel mostra quando o time pode solicitar saque e indica a data seguinte quando os pedidos estiverem fechados. A empresa registra o envio manual após realizar a transferência.
 
 A API confere o saldo novamente em transação Serializable. Repetir a mesma chave de operação retorna o registro já feito. Duas pessoas não podem baixar o mesmo saldo integral; valor desatualizado, referência duplicada, envio futuro ou valor maior que o liberado são recusados.
 

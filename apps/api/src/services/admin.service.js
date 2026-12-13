@@ -1,4 +1,4 @@
-import { listAdminTickets } from '../models/admin-ticket-directory.js';
+import { deleteSelectedTickets, listAdminTickets } from '../models/admin-ticket-directory.js';
 import { env } from '../config/env.js';
 import { adminModel } from '../models/admin.model.js';
 import { ticketModel } from '../models/ticket.model.js';
@@ -15,6 +15,8 @@ const reports = createAdminReportsStore(db);
 const guard = (work) => (user, input) => { assertAdmin(user); return work(user.id, input, user.role); };
 export const adminService = {
   ticketDirectory: guard((_, query) => listAdminTickets(db, env.TENANT_SLUG, query)),
+  ticketSelection: guard((_, query) => listAdminTickets(db, env.TENANT_SLUG, { ...query, deleted: 'exclude' }, { selection: true })),
+  deleteTickets: guard((actorId, input) => deleteSelectedTickets(db, actorId, input)),
   overview: guard(() => adminModel.overview()),
   salesReport: guard((_, query) => reports.sales(query)),
   admissionHistory: guard((_, query) => reports.admissions(query)),

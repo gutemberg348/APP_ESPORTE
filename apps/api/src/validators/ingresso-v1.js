@@ -397,6 +397,11 @@ export const mapaBlocoV1QuerySchema = z
   })
   .strict();
 
+export const ingressoV1DeleteSchema = z.object({
+  id: z.uuid(),
+  reason: z.string().trim().min(5).max(500),
+}).strict();
+
 export const ingressosV1QuerySchema = z
   .object({
     partidaId: z.uuid().optional(),

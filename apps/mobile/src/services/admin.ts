@@ -1,5 +1,6 @@
 import type { IngressoEmitidoV1 } from './ingresso-v1';
 export type AdminTicketRow = { at: string } & ({ channel: 'app'; ticket: AdminTicket } | { channel: 'counter'; ticket: IngressoEmitidoV1 });
+export type TicketSelection = { channel: 'app'; id: string; revision: string } | { channel: 'counter'; id: string };
 import type { Match, Sector, Member, AdminOverview, AdminTicket, AdminSaleQuote, ClubPlan, AuditEvent, Ticket, TicketReview, AdmissionResult } from '@nacional/shared/types';
 import { request } from './api';
 import type { AdminAccount } from '@nacional/shared/types';
@@ -11,6 +12,10 @@ export interface SaleReviewInput { ticketId: string; revision: string; sectorId:
 export const adminApi = {
   overview: (token: string) => request<AdminOverview>('/admin/overview', { token }),
   ticketDirectory: (token: string, filters: Record<string, string>) => request<{ items: AdminTicketRow[]; next: string | null }>(`/admin/ticket-directory?${encodedQuery(filters)}`, { token }),
+  ticketSelection: (token: string, filters: Record<string, string>) => request<{ items: TicketSelection[]; next: string | null }>(`/admin/ticket-directory/selection?${encodedQuery(filters)}`, { token }),
+  deleteTickets: (token: string, items: TicketSelection[], reason: string) => request<({ channel: TicketSelection['channel']; id: string } & ({ deleted: true } | { deleted: false; message: string }))[]>(
+    '/admin/ticket-directory/exclude', { token, method: 'POST', body: { items, reason }, timeoutMs: 30000 },
+  ),
   salesReport: (token: string, filters: Record<string, string>) => request<SalesReport>(`/admin/sales?${encodedQuery(filters)}`, { token }),
   admissionHistory: (token: string, filters: Record<string, string>) => request<AdmissionHistory>(`/admin/admissions?${encodedQuery(filters)}`, { token }),
   denialHistory: (token: string, filters: Record<string, string>) => request<DenialHistory>(`/admin/gate-denials?${encodedQuery(filters)}`, { token }),

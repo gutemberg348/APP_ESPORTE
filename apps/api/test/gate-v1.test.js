@@ -10,7 +10,8 @@ import { createAppGate } from '../src/services/app-gate.js';
 import { createTicketEntryService } from '../src/services/ticket-entry.service.js';
 import { createStaffModel } from '../src/models/staff.model.js';
 import { createAdminReportsStore } from '../src/models/admin-reports.store.js';
-import { listAdminTickets } from '../src/models/admin-ticket-directory.js';
+import { createAdminTicketStore } from '../src/models/admin-ticket.store.js';
+import { deleteSelectedTickets, listAdminTickets } from '../src/models/admin-ticket-directory.js';
 import { createGateV1Store } from '../src/models/gate-v1.store.js';
 import { signTicketV1Token, verifyTicketV1TokenSignature } from '../src/lib/ingresso-v1-token.js';
 import { gateV1AdmitSchema, gateV1InspectSchema, gateV1HistorySchema } from '../src/validators/gate-v1.js';
@@ -29,6 +30,8 @@ test('only the counter and admin can submit counter sales, sellers cannot admit 
     const app = createApp({ routes, logger: { info() {}, error() {} }, authenticate: async () => ({ user: { id: randomUUID(), role, active: true } }) });
     const post = { method: 'POST', headers: { Authorization: 'Bearer test.header.signature', 'Content-Type': 'application/json' }, body: '{}' };
     assert.equal((await inject(app, '/v1/bilheteria/vendas', post)).status, ['ADMIN','TICKET_SELLER'].includes(role) ? 422 : 403);
+    assert.equal((await inject(app, '/v1/ingresso-v1/ingressos', { ...post, method: 'DELETE' })).status, role === 'ADMIN' ? 422 : 403);
+    assert.equal((await inject(app, '/v1/admin/ticket-directory/exclude', post)).status, role === 'ADMIN' ? 422 : 403);
     if (role === 'TICKET_SELLER') {
       const smart = { key: randomUUID(), lotId: randomUUID(), quantity: 1, unitCents: 2000, cpf: '12345678909', method: 'PAGBANK' };
       const denied = await inject(app, '/v1/bilheteria/vendas', { ...post, body: JSON.stringify(smart) });
@@ -117,6 +120,11 @@ test('V1 gate migration, authorization, payment, single use and receipt recovery
     assert.equal((await list({ matchId: match.id })).next, null);
     assert.equal((await list({ channel: 'counter', matchId: match.id })).items.length, 0);
     assert.equal((await list({ search: buyer.email })).items[0].ticket.id, ticket.id);
+    await createAdminTicketStore(db).remove(admin.id, {
+      ticketId: ticket.id, revision: first.items[0].ticket.revision, reason: 'Conferência do histórico',
+    });
+    assert.equal((await list()).items[0].channel, 'counter');
+    assert.equal((await list({ deleted: 'only' })).items[0].channel, 'app');
   });
   await t.test('app and V1 scopes stay independent; a group QR, manual code and recovery refer to the same admission', async () => {
     const entry = createTicketEntryService(db, { secret, issuer: 'test', now: () => instant });
@@ -237,7 +245,7 @@ test('V1 gate migration, authorization, payment, single use and receipt recovery
     await assert.rejects(createGateV1Store(racing, { tenantSlug: 'gate-test', secret, now: () => instant }).admit(employee.id, operation(ticket)), { code: 'INGRESSO_JA_UTILIZADO' });
     assert.ok(intercepted); assert.equal(await db.admissionV1.count({ where: { ingressoId: ticket.id } }), 0);
   });
-  await t.test('counter sale, stock rollback, private reprint and one admission across printed codes', async () => {
+  await t.test('counter sale, stock rollback, private reprint and one admission across printed codes', async (t) => {
     const club = await db.tenant.upsert({ where: { slug: env.TENANT_SLUG }, create: { slug: env.TENANT_SLUG, name: 'Bilheteria' }, update: {} });
     const game = await context(club.id);
     const date = new Date(Date.now() + 3600000);
@@ -340,7 +348,7 @@ test('V1 gate migration, authorization, payment, single use and receipt recovery
     await finance.confirmFee(admin.id, checked);
     await assert.rejects(finance.confirmFee(admin.id, checked), { code: 'RECEIPT_CHANGED' });
     assert.equal((await finance.summary()).availableCents, 3800 - 125);
-    const { issueTicketInTransaction } = await import('../src/models/ingresso-v1-operacao.model.js');
+    const { issueTicketInTransaction, ingressoV1OperacaoModel } = await import('../src/models/ingresso-v1-operacao.model.js');
     const manual = { partidaId: game.partidaId, alocacaoId: game.alocacaoId, loteId: lot.id,
       nomeTitular: 'Torcedor de teste', blocoEscolhido: 101, fileiraEscolhida: 'A', assentoEscolhido: 2 };
     await assert.rejects(db.$transaction(tx => issueTicketInTransaction(tx, admin.id, manual)), { code: 'PAYMENT_METHOD_REQUIRED' });
@@ -360,5 +368,60 @@ test('V1 gate migration, authorization, payment, single use and receipt recovery
     await smart.sale(seller.id, another);
     const otherClaim = await smart.terminal(seller.id, { ...begin, key: another.key });
     await assert.rejects(smart.terminal(seller.id, { ...proof, key: another.key, ...otherClaim }), { code: 'TERMINAL_REFERENCE_CONFLICT' });
+
+    await t.test('excludes counter tickets in every state while preserving payments and admissions', async () => {
+      const remove = ticket => ingressoV1OperacaoModel.deleteTicket(admin.id, { id: ticket.id, reason: 'Conferência do histórico' }, db);
+      const soldStock = async () => (await db.loteIngressoPartidaV1.findUniqueOrThrow({ where: { id: lot.id } })).quantidadeVendida;
+      const previouslySold = await soldStock();
+      const [used, unused] = order.ingressos;
+      await remove(used);
+      assert.equal(await soldStock(), previouslySold);
+      assert.ok(await db.admissionV1.findUnique({ where: { ingressoId: used.id } }));
+      await assert.rejects(reader.inspect(admin.id, input), { code: 'INGRESSO_JA_UTILIZADO' });
+      assert.deepEqual(await remove(unused), await remove(unused));
+      assert.equal(await soldStock(), previouslySold - 1);
+      await assert.rejects(reader.inspect(admin.id, { ...input, chaveQr: unused.chaveQr }), { code: 'TICKET_NOT_VALID' });
+      await remove(abandoned.ingressos[0]);
+      assert.equal(await soldStock(), previouslySold - 1);
+      assert.equal((await db.pedidoIngressoV1.findUniqueOrThrow({ where: { id: order.id } })).statusPagamento, 'PAGO');
+      assert.ok(await db.ticketFinancial.findUnique({ where: { counterOrderId: order.id } }));
+
+      const inFlight = await smart.receipt(seller.id, another.key);
+      await assert.rejects(remove(inFlight.ingressos[0]), { code: 'COUNTER_PAYMENT_IN_PROGRESS' });
+      const pending = await counter.sale(seller.id, { ...numbered, key: randomUUID(), seat: { ...numbered.seat, first: 14 } });
+      await remove(pending.ingressos[0]);
+      const closed = await counter.receipt(seller.id, pending.chaveBalcao);
+      assert.equal(closed.statusPagamento, 'CANCELADO');
+      assert.ok(closed.ingressos.every(ticket => ticket.status === 'CANCELADO'));
+      const query = { matchId: game.partidaId, channel: 'counter', limit: 100 };
+      const history = await listAdminTickets(db, env.TENANT_SLUG, { ...query, deleted: 'only' });
+      assert.deepEqual(new Set(history.items.map(item => item.ticket.id)), new Set([used.id, unused.id, abandoned.ingressos[0].id, pending.ingressos[0].id]));
+      assert.ok((await listAdminTickets(db, env.TENANT_SLUG, query)).items.every(item => !item.ticket.deletedAt));
+      assert.equal(await db.auditLog.count({ where: { action: 'INGRESSO_V1_EXCLUIDO', entityId: unused.id } }), 1);
+
+      const appMatch = await db.match.create({ data: {
+        slug: randomUUID(), homeTeam: 'Esporte', awayTeam: 'Visitante',
+        startsAt: instant, stadium: 'Teste', competition: 'Teste',
+        sectors: { create: { name: 'Geral', priceCents: 10 } },
+      }, include: { sectors: true } });
+      const appTicket = await db.ticket.create({ data: {
+        userId: admin.id, matchId: appMatch.id, sectorId: appMatch.sectors[0].id, status: 'ISSUED', priceCents: 10,
+        payment: { create: { method: 'SICREDI', amountCents: 10, reference: randomUUID() } },
+      } });
+      const selection = await listAdminTickets(db, env.TENANT_SLUG, {
+        matchId: appMatch.id, channel: 'app', limit: 1,
+      }, { selection: true });
+      assert.deepEqual(selection.items.map(({ channel, id }) => ({ channel, id })), [{ id: appTicket.id, channel: 'app' }]);
+      const items = [
+        { channel: 'counter', id: inFlight.ingressos[0].id },
+        ...selection.items,
+        { channel: 'counter', id: abandoned.ingressos[1].id },
+      ];
+      const result = await deleteSelectedTickets(db, admin.id, { items, reason: 'Limpeza de ingressos selecionados' });
+      assert.deepEqual(result.map(item => item.deleted), [false, true, true]);
+      assert.ok((await db.ticket.findUniqueOrThrow({ where: { id: appTicket.id }, include: { payment: true } })).payment);
+      assert.equal((await db.pedidoIngressoV1.findUniqueOrThrow({ where: { id: inFlight.id } })).statusPagamento, 'PENDENTE');
+      assert.equal((await db.auditLog.findFirstOrThrow({ where: { entityId: abandoned.ingressos[1].id, action: 'INGRESSO_V1_EXCLUIDO' } })).details.reason, 'Limpeza de ingressos selecionados');
+    });
   });
 });

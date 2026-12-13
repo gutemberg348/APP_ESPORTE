@@ -4,7 +4,7 @@ A seção **Saques** reúne os pedidos e os comprovantes do repasse manual de in
 
 ## Operação
 
-1. A empresa configura favorecido, chave Pix e dia semanal em **Financeiro → Configurações**. O clube consulta esses dados no painel.
+1. A empresa configura favorecido, chave Pix e dias de saque em **Financeiro → Configurações**. Nos dias permitidos, o clube pode solicitar todo o saldo de vendas confirmadas, inclusive no dia da venda. O saldo desconta pedidos já reservados e usa a tarifa configurada até a conferência da tarifa efetiva. Recebimentos bloqueados por revisão ou devolução ficam fora do saque.
 2. O clube abre **Saques → Solicitar saque** e informa valor, favorecido, dados de conferência e observações. O pedido entra como **Pendente** na fila da empresa.
 3. Pedidos pendentes comprometem esse valor para novos pedidos, mas ainda não são contabilizados como dinheiro enviado. O saldo do time e a comissão da empresa permanecem calculados pelos recebimentos e envios efetivamente registrados.
 4. A empresa confere o pedido, transfere pelo banco e escolhe **Registrar envio realizado**. Informe valor, favorecido, referência única da transação e data/hora. Use **Comprovantes e detalhes** para anexar o comprovante. O clube pode abrir ou baixar o arquivo no próprio painel.
