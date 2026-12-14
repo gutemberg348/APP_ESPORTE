@@ -9,7 +9,7 @@ android {
         targetSdk 34
         versionCode 1
         versionName '1.0'
-        buildConfigField 'String', 'API_URL', groovy.json.JsonOutput.toJson(providers.gradleProperty('terminalApiUrl').getOrElse('https://api-esporte.testes-techcode.shop/v1'))
+        buildConfigField 'String', 'API_URL', groovy.json.JsonOutput.toJson(providers.gradleProperty('terminalApiUrl').getOrElse('https://api.esportedepatos.com.br/v1'))
     }
     buildFeatures { buildConfig true }
     signingConfigs {

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { resolveBuildSettings, buildChildEnv, invalidateAndroidAutolinking, parseRequirements, prepareSigning, verifyAndroidApk } from '../../../scripts/local-app.mjs';
 
 const brands = { esporte: { appName: 'Sócio Esporte' }, nacional: { appName: 'Sócio Canário' } };
-const defaults = { EXPO_PUBLIC_API_URL: 'https://api-esporte.testes-techcode.shop/v1', EXPO_PUBLIC_CLUB: 'esporte', EXPO_PUBLIC_TENANT_SLUG: 'nacional-patos' };
+const defaults = { EXPO_PUBLIC_API_URL: 'https://api.esportedepatos.com.br/v1', EXPO_PUBLIC_CLUB: 'esporte', EXPO_PUBLIC_TENANT_SLUG: 'nacional-patos' };
 
 test('package changes invalidate the generated React Native config without removing native files', async t => {
   const temporary = await mkdtemp(join(tmpdir(), 'nacional-autolinking-'));

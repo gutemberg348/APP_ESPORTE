@@ -1,5 +1,7 @@
 # VPS Ubuntu: três containers e Nginx existente
 
+Para instalar os domínios `esportedepatos.com.br` e `api.esportedepatos.com.br` na VPS atual, siga o [guia da troca de domínios](dominios-esporte.md). As instruções abaixo para `testes-techcode.shop` descrevem os endereços anteriores.
+
 Se os domínios Esporte já têm o certificado `esporte-app`, mas a API retorna HTML 404 porque o Certbot os colocou no site `default`, use o [reparo isolado dos hosts Esporte](login-social-e-acesso.md#corrigir-o-404-do-nginx-na-vps-existente). Ele preserva os hosts Escala e faz backup antes de alterar blocos exclusivos do Esporte.
 
 A implantação escolhida usa **PostgreSQL + API + frontend em três containers separados**. O Nginx já instalado no Ubuntu termina o HTTPS e encaminha aos dois serviços web. O PM2 e os outros projetos da VPS não são alterados por estes arquivos.

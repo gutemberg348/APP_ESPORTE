@@ -30,7 +30,7 @@ O app funciona sem Expo Go, sem conta Expo/EAS, sem build na nuvem e sem Metro a
 
 ## API e configuração
 
-Sem configurar nada extra, o APK aponta para `https://api-esporte.testes-techcode.shop/v1`, com a marca Esporte, tenant `nacional-patos` e modo demonstrativo desativado.
+Sem configurar nada extra, o APK aponta para `https://api.esportedepatos.com.br/v1`, com a marca Esporte, tenant `nacional-patos` e modo demonstrativo desativado.
 
 Para alterar, copie o exemplo e edite o arquivo local:
 

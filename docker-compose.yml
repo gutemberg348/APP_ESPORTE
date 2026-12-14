@@ -39,7 +39,7 @@ services:
       JWT_ISSUER: nacional-api
       JWT_AUDIENCE: nacional-app
       JWT_ACCESS_TTL_SECONDS: 900
-      SOCIAL_PUBLIC_API_URL: ${SOCIAL_PUBLIC_API_URL:-https://api-esporte.testes-techcode.shop}
+      SOCIAL_PUBLIC_API_URL: ${SOCIAL_PUBLIC_API_URL:-https://api.esportedepatos.com.br}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       APPLE_SERVICE_ID: ${APPLE_SERVICE_ID:-}
@@ -78,9 +78,9 @@ services:
       SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-}
       SMTP_FROM_NAME: ${SMTP_FROM_NAME:-Sócio Esporte}
       MAIL_DATA_SECRET: ${MAIL_DATA_SECRET:-}
-      INVITATION_PUBLIC_URL: ${INVITATION_PUBLIC_URL:-https://esporte.testes-techcode.shop/app}
+      INVITATION_PUBLIC_URL: ${INVITATION_PUBLIC_URL:-https://esportedepatos.com.br/app}
       PRIVACY_CONTACT_EMAIL: ${PRIVACY_CONTACT_EMAIL:-comercial@topnetpb.com.br}
-      PASSWORD_RESET_PUBLIC_URL: ${PASSWORD_RESET_PUBLIC_URL:-https://seu-dominio.com/reset-password}
+      PASSWORD_RESET_PUBLIC_URL: ${PASSWORD_RESET_PUBLIC_URL:-https://esportedepatos.com.br/reset-password}
       PASSWORD_RESET_TTL_MINUTES: ${PASSWORD_RESET_TTL_MINUTES:-15}
       MAIL_WORKER_INTERVAL_MS: ${MAIL_WORKER_INTERVAL_MS:-3000}
     volumes:
@@ -101,7 +101,7 @@ services:
       context: .
       dockerfile: apps/mobile/Dockerfile
       args:
-        EXPO_PUBLIC_API_URL: ${EXPO_PUBLIC_API_URL:-https://api-esporte.testes-techcode.shop/v1}
+        EXPO_PUBLIC_API_URL: ${EXPO_PUBLIC_API_URL:-https://api.esportedepatos.com.br/v1}
         EXPO_PUBLIC_CLUB: ${EXPO_PUBLIC_CLUB:-esporte}
         EXPO_PUBLIC_TENANT_SLUG: ${TENANT_SLUG:-nacional-patos}
     restart: unless-stopped
