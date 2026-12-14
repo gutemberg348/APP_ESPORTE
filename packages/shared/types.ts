@@ -1,4 +1,27 @@
-export type Tab = 'home' | 'card' | 'shop' | 'fanzone' | 'benefits' | 'profile';
+export type Tab = 'home' | 'news' | 'card' | 'shop' | 'fanzone' | 'benefits' | 'profile';
+
+export interface NewsFields {
+  title: string;
+  summary: string;
+  body: string;
+  imageUrl: string | null;
+  videoUrl: string | null;
+}
+
+export interface NewsPreview extends Omit<NewsFields, 'body'> {
+  id: string;
+  publishedAt: string;
+}
+
+export interface NewsArticle extends NewsPreview {
+  body: string;
+}
+
+export interface AdminNewsArticle extends NewsFields {
+  id: string;
+  version: number;
+  publishedAt: string | null;
+}
 export interface Preferences { family: boolean; personalize: boolean; notifications: boolean; ranking: boolean }
 export interface AuthTokens {
   accessToken: string; refreshToken: string; accessTokenExpiresAt: string;

@@ -7,6 +7,22 @@ datasource db {
   provider = "postgresql"
 }
 
+model NewsArticle {
+  id          String    @id @default(uuid())
+  tenantSlug  String
+  title       String
+  summary     String
+  body        String
+  imageUrl    String?
+  videoUrl    String?
+  publishedAt DateTime?
+  updatedAt   DateTime  @updatedAt
+  version     Int       @default(1)
+
+  @@index([tenantSlug, publishedAt, id])
+  @@index([tenantSlug, updatedAt, id])
+}
+
 enum MembershipStatus {
   PENDING
   ACTIVE

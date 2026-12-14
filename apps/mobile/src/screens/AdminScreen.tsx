@@ -29,6 +29,7 @@ import { AdminPaymentsPanel } from '../components/admin/AdminPaymentsPanel';
 import { AdminThemeProvider } from '../theme/AdminThemeProvider';
 import { AdminSaleForm } from '../components/admin/AdminSaleForm';
 import { AdminShopPanel } from '../components/admin/shop/AdminShopPanel';
+import { AdminNewsPanel } from '../components/admin/AdminNewsPanel';
 import { AdminFinancePanel, AdminPayoutAlert } from '../components/admin/AdminFinancePanel';
 import { AdminWithdrawalsPanel } from '../components/admin/AdminWithdrawalsPanel';
 import { AdminPartnersPanel } from '../components/admin/AdminPartnersPanel';
@@ -183,6 +184,7 @@ function AdminWorkspace({ onBack }: { onBack?: () => void }) {
     {tab === 'Histórico de portaria' && <View style={{ gap: 18 }}><AdminButton label={legacyGateHistory ? 'Voltar ao histórico V1' : 'Ingressos do app · histórico'} onPress={() => setLegacyGateHistory(!legacyGateHistory)} />{legacyGateHistory ? <AdminGateHistory matches={matches} refreshKey={reportRefresh} /> : <GateV1History refreshKey={reportRefresh} />}</View>}
     {tab === 'Pagamentos' && <AdminPaymentsPanel refreshKey={reportRefresh} />}
     {tab === 'Loja' && <AdminShopPanel refreshKey={reportRefresh} onPayments={() => select('Pagamentos')} />}
+    {tab === 'Notícias' && token && <AdminNewsPanel token={token} refreshKey={reportRefresh} />}
     {tab === 'Financeiro' && <AdminFinancePanel refreshKey={reportRefresh} onOpenWithdrawals={() => select('Saques')} />}
     {tab === 'Saques' && <AdminWithdrawalsPanel refreshKey={reportRefresh} />}
     {tab === 'Parceiros' && <AdminPartnersPanel refreshKey={reportRefresh} />}

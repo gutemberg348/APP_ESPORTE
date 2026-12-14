@@ -2,10 +2,10 @@ import { MembershipOffer } from '../components/MembershipOffer';
 import { club } from '../config/club';
 import React, { useState } from 'react';
 import { View, Pressable, ScrollView } from 'react-native';
-import { Search, Store, UserPlus, ChevronRight, Coffee, ShoppingBasket, Heart, Fuel, Pizza, Activity, Gift } from 'lucide-react-native';
+import { ArrowLeft, Search, Store, UserPlus, ChevronRight, Coffee, ShoppingBasket, Heart, Fuel, Pizza, Activity, Gift } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import type { Partner } from '@nacional/shared/types';
-import { Page, Title, ActionTile, DemoFooter, Panel, Button } from '../components/ui';
+import { Page, Title, TextAction, ActionTile, DemoFooter, Panel, Button } from '../components/ui';
 import { Text, TextInput } from '../components/Typography';
 import { useTheme } from '../theme/ThemeProvider';
 import { useClub } from '../providers/ClubProvider';
@@ -13,7 +13,7 @@ import { useSession } from '../providers/SessionProvider';
 import { usePayments } from '../providers/PaymentsProvider';
 import { money } from '../utils/format';
 export const partnerIcons = { coffee: Coffee, basket: ShoppingBasket, heart: Heart, fuel: Fuel, pizza: Pizza, activity: Activity, gift: Gift };
-export function BenefitsScreen({ onRefer, onFeature, onPartner }: { onRefer: (kind: 'FRIEND' | 'BUSINESS' | 'PARTNER') => void; onFeature: (name: string) => void; onPartner: (partner: Partner) => void }) {
+export function BenefitsScreen({ onBack, onRefer, onFeature, onPartner }: { onBack: () => void; onRefer: (kind: 'FRIEND' | 'BUSINESS' | 'PARTNER') => void; onFeature: (name: string) => void; onPartner: (partner: Partner) => void }) {
   const { colors, isDark, tone } = useTheme();
   const { data, refresh, loading, error } = useClub();
   const { demoMode, member } = useSession();
@@ -24,6 +24,7 @@ export function BenefitsScreen({ onRefer, onFeature, onPartner }: { onRefer: (ki
   const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const partners = data?.partners.filter((p) => (category === 'Todos' || p.category === category) && normalize(`${p.name} ${p.category}`).includes(normalize(search))) || [];
   return <Page refreshing={loading} onRefresh={() => { void refresh(); void refreshWallet(); }}>
+    <TextAction icon={ArrowLeft} label="Voltar ao início" onPress={onBack} />
     <Title title="Vantagens" subtitle="Seu plano e os benefícios nos parceiros do clube." />
     <MembershipOffer onOpen={() => onFeature('Seja sócio')} />
     {member?.membership?.status === 'ACTIVE' && Date.parse(member.membership.validUntil) > Date.now() && <Panel style={{ gap: 10, borderColor: colors.primary }}><Text heading style={{ color: colors.text, fontSize: 20, fontWeight: '700' }}>Seu plano {member.membership.plan.name}</Text><Text style={{ color: colors.muted }}>Carteirinha digital ativa{member.membership.plan.discountPercent ? ` e ${member.membership.plan.discountPercent}% de desconto nos ingressos elegíveis.` : '.'}</Text><Button label="Ver jogos disponíveis" onPress={() => onFeature('Ingressos')} /><Button secondary label="Minha associação" onPress={() => onFeature('Meu plano')} /></Panel>}

@@ -1,0 +1,91 @@
+import { z } from 'zod';
+import { db } from '../config/database.js';
+import { env } from '../config/env.js';
+import { serializable } from '../lib/business-rules.js';
+import { AppError } from '../lib/errors.js';
+
+const pageSize = 10;
+const adminPageSize = 20;
+const text = (min, max) => z.string().trim().min(min).max(max);
+const httpsMedia = text(1, 2048).refine(value => {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password;
+  } catch { return false; }
+}, 'Informe um link HTTPS direto para a mídia.');
+const uploadedImage = z.string().regex(/^\/media\/shop\/upload-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.webp$/);
+const fields = z.object({
+  title: text(3, 100),
+  summary: text(5, 180),
+  body: text(10, 15000),
+  imageUrl: z.union([httpsMedia, uploadedImage]).nullable(),
+  videoUrl: httpsMedia.nullable(),
+  published: z.boolean(),
+});
+const hasCover = data => !data.published || Boolean(data.imageUrl || data.videoUrl);
+const coverError = { message: 'Adicione uma foto ou um vídeo de capa para publicar.', path: ['imageUrl'] };
+const createSchema = fields.strict().refine(hasCover, coverError);
+const updateSchema = fields.extend({ version: z.number().int().positive() }).strict().refine(hasCover, coverError);
+const preview = { id: true, title: true, summary: true, imageUrl: true, videoUrl: true, publishedAt: true };
+const article = { ...preview, body: true };
+const adminArticle = { ...article, version: true };
+const cursorSchema = z.tuple([z.iso.datetime({ precision: 3 }), z.uuid()]);
+const notFound = () => new AppError(404, 'NEWS_NOT_FOUND', 'Notícia não encontrada.');
+
+export function createNewsController(client, tenantSlug) {
+  const publicWhere = () => ({ tenantSlug, publishedAt: { lte: new Date() } });
+
+  async function save(user, input, id) {
+    const { published, version, ...data } = (id ? updateSchema : createSchema).parse(input);
+    return serializable(client, async tx => {
+      const before = id ? await tx.newsArticle.findFirst({ where: { id, tenantSlug }, select: { publishedAt: true } }) : null;
+      if (id && !before) throw notFound();
+      const publishedAt = published ? before?.publishedAt || new Date() : null;
+      let saved;
+      if (id) {
+        const result = await tx.newsArticle.updateMany({ where: { id, tenantSlug, version }, data: { ...data, publishedAt, version: { increment: 1 } } });
+        if (!result.count) throw new AppError(409, 'NEWS_CHANGED', 'A notícia mudou. Reabra a edição antes de salvar.');
+        saved = await tx.newsArticle.findUnique({ where: { id }, select: adminArticle });
+      } else {
+        saved = await tx.newsArticle.create({ data: { ...data, publishedAt, tenantSlug }, select: adminArticle });
+      }
+      await tx.auditLog.create({ data: { actorId: user.id, action: id ? 'NEWS_UPDATED' : 'NEWS_CREATED', entityId: saved.id, details: { title: saved.title, published } } });
+      return saved;
+    });
+  }
+
+  return {
+    async list({ url }) {
+      const raw = url.searchParams.get('after');
+      const after = raw ? cursorSchema.parse(raw.split(',')) : null;
+      const rows = await client.newsArticle.findMany({
+        where: { ...publicWhere(), ...(after && {
+          OR: [{ publishedAt: { lt: new Date(after[0]) } }, { publishedAt: new Date(after[0]), id: { lt: after[1] } }],
+        }) },
+        select: preview, orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }], take: pageSize + 1,
+      });
+      const items = rows.slice(0, pageSize);
+      const last = items.at(-1);
+      return { data: { items, next: rows.length > pageSize ? [last.publishedAt.toISOString(), last.id].join(',') : null } };
+    },
+    async read({ req }) {
+      const id = z.uuid().safeParse(req.params.id);
+      if (!id.success) throw notFound();
+      const item = await client.newsArticle.findFirst({ where: { ...publicWhere(), id: id.data }, select: article });
+      if (!item) throw notFound();
+      return { data: item };
+    },
+    async adminList({ url }) {
+      const page = z.coerce.number().int().min(1).max(100000).parse(url.searchParams.get('page') ?? '1');
+      const rows = await client.newsArticle.findMany({
+        where: { tenantSlug }, select: adminArticle, orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+        skip: (page - 1) * adminPageSize, take: adminPageSize + 1,
+      });
+      return { data: { items: rows.slice(0, adminPageSize), hasNext: rows.length > adminPageSize } };
+    },
+    create: async ({ user, body }) => ({ status: 201, data: await save(user, body) }),
+    update: async ({ req, user, body }) => ({ data: await save(user, body, z.uuid().parse(req.params.id)) }),
+  };
+}
+
+export const newsController = createNewsController(db, env.TENANT_SLUG);
