@@ -102,6 +102,37 @@ test('Apple form POST exception is restricted to its exact callback and does not
   assert.equal((await inject(app, '/v1/auth/login', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'x=y' })).status, 415);
 });
 
+test('web OAuth uses the same provider callback and returns the proof-bound ticket only to the configured site', async () => {
+  const webOrigin = 'https://esportedepatos.com.br';
+  for (const provider of ['google', 'apple']) {
+    let attempt, completed;
+    const store = {
+      create: async data => (attempt = { id: randomUUID(), ...data }),
+      claim: async (name, hash) => (name === attempt.provider && hash === attempt.stateHash ? attempt : null),
+      complete: async (id, data) => { assert.equal(id, attempt.id); completed = data; },
+    };
+    const service = createSocialAuth({
+      store,
+      settings: { ...settings, webOrigin },
+      fetcher: async () => Response.json({ id_token: 'signed-identity-fixture', refresh_token: 'refresh-fixture' }),
+      verify: async () => ({ payload: { sub: 'subject', email: 'fan@example.test', email_verified: true, nonce: attempt.nonce } }),
+    });
+    const start = await service.start({ provider, challenge, web: true });
+    const authorization = new URL(start.authorizationUrl);
+    const state = authorization.searchParams.get('state');
+    assert.equal(authorization.searchParams.get('redirect_uri'), settings.publicApiUrl + '/v1/auth/social/' + provider + '/callback');
+    await assert.rejects(service.callback(provider, { state: state.slice('web.'.length), code: 'code' }), { code: 'SOCIAL_STATE_EXPIRED' });
+    const callback = new URL(await service.callback(provider, { state, code: 'code' }));
+    assert.equal(callback.origin, webOrigin);
+    assert.equal(callback.pathname, '/');
+    assert.equal(callback.search, '');
+    const params = new URLSearchParams(callback.hash.slice(1));
+    assert.equal(params.get('social'), '1');
+    assert.equal(params.get('attempt'), start.attempt);
+    assert.equal(socialHash(params.get('ticket')), completed.ticketHash);
+  }
+});
+
 test('social migration and atomic redemption preserve existing accounts and allow only active supporters with single-use proofs', { timeout: 120000 }, async t => {
   const pg = await PGlite.create();
   const migrations = new URL('../prisma/migrations/', import.meta.url);

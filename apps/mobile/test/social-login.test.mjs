@@ -13,3 +13,16 @@ test('social callback is bound to this app, exact route and active login attempt
   assert.equal(readSocialCallback('nacional://auth/social?attempt=mine&error=canceled', 'mine'), null);
   assert.throws(() => readSocialCallback('nacional://auth/social?attempt=mine&error=provider-private-message', 'mine'), error => !error.message.includes('provider-private-message'));
 });
+
+test('web social callback accepts only the site root, matching attempt and a ticket in the fragment', () => {
+  const site = 'https://esportedepatos.com.br';
+  const ticket = 't'.repeat(43);
+  const fragment = '#social=1&attempt=mine&ticket=' + ticket;
+  assert.equal(readSocialCallback(site + '/' + fragment, 'mine', site), ticket);
+  assert.equal(readSocialCallback(site + '/#social=1&attempt=mine&error=canceled', 'mine', site), null);
+  for (const url of [site + '/acesso/' + fragment, 'https://wrong.test/' + fragment, site + '/?social=1&attempt=mine&ticket=' + ticket]) {
+    assert.throws(() => readSocialCallback(url, 'mine', site));
+  }
+  assert.throws(() => readSocialCallback(site + '/' + fragment, 'other', site));
+  assert.throws(() => readSocialCallback(site + '/#social=1&attempt=mine&error=failed', 'mine', site), /confirmar o login/);
+});

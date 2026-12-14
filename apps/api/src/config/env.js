@@ -18,6 +18,7 @@ const schema = z.object({
   TICKET_QR_SECRET: z.string().min(64).max(512),
   SESSION_TTL_DAYS: z.coerce.number().int().min(1).max(30).default(7),
   SOCIAL_PUBLIC_API_URL: z.union([z.literal(''), z.url().refine(value => { const url = new URL(value); return url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash && url.pathname === '/'; }, 'Use a origem HTTPS pública da API, sem /v1.')]).default(''),
+  SOCIAL_WEB_ORIGIN: z.union([z.literal(''), z.url().refine(value => { const url = new URL(value); return url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash && url.pathname === '/'; }, 'Use a origem HTTPS do app web, sem caminho.')]).default(''),
   GOOGLE_CLIENT_ID: z.string().default(''),
   GOOGLE_CLIENT_SECRET: z.string().default(''),
   APPLE_SERVICE_ID: z.string().default(''),

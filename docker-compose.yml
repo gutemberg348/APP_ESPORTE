@@ -40,6 +40,7 @@ services:
       JWT_AUDIENCE: nacional-app
       JWT_ACCESS_TTL_SECONDS: 900
       SOCIAL_PUBLIC_API_URL: ${SOCIAL_PUBLIC_API_URL:-https://api.esportedepatos.com.br}
+      SOCIAL_WEB_ORIGIN: ${SOCIAL_WEB_ORIGIN:-https://esportedepatos.com.br}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       APPLE_SERVICE_ID: ${APPLE_SERVICE_ID:-}

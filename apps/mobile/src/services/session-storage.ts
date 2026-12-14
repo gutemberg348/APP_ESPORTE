@@ -8,14 +8,23 @@ import { createRememberedWebSession } from './remembered-web-session';
 import { ApiError } from './api-transport-core';
 const key = 'nacional.auth.v2';
 const area = Platform.OS === 'web' && typeof window !== 'undefined' ? webPortal(window.location.pathname) : 'app';
-const webKey = `${key}:${encodeURIComponent(config.apiUrl)}:${area}`;
-const tab = createWebSessionStorage(webKey, () => typeof window === 'undefined' ? null : window.sessionStorage);
+const webSessionKey = (portal: typeof area) => `${key}:${encodeURIComponent(config.apiUrl)}:${portal}`;
+const browserTab = () => typeof window === 'undefined' ? null : window.sessionStorage;
+const webKey = webSessionKey(area);
+const tab = createWebSessionStorage(webKey, browserTab);
 export const canRememberStaff = area === 'staff' && typeof navigator !== 'undefined' && typeof navigator.locks?.request === 'function';
 const staff = canRememberStaff ? createRememberedWebSession(tab,
   () => createWebSessionStorage(webKey + ':remembered', () => window.localStorage),
   work => navigator.locks.request(webKey, work),
   () => new ApiError(401, 'Entre novamente para continuar.', 'SESSION_REVOKED')) : null;
 const web = staff || tab;
+export async function saveStaffWebSession(tokens: AuthTokens) {
+  const staffKey = webSessionKey('staff');
+  await createWebSessionStorage(staffKey, browserTab).set(tokens);
+  if ((await createWebSessionStorage(staffKey, browserTab).get())?.accessToken !== tokens.accessToken)
+    throw new Error('O navegador bloqueou a sessão da equipe. Permita o armazenamento de sessão para este site e tente novamente.');
+}
+
 export const sessionStorage = {
   rotate: staff?.rotate,
   async get(): Promise<AuthTokens | null> {

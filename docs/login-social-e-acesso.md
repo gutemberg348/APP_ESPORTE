@@ -25,14 +25,15 @@ Antes de escrever, verifica os containers pelas portas locais e salva os arquivo
 
 O script não foi executado remotamente pelo agente. A correção da VPS depende do operador executar os comandos. Se o banco não responder em `/ready`, confira separadamente `sudo docker compose ps` e os logs da API.
 
-## Login Google e Apple no aplicativo instalado
+## Login Google e Apple no aplicativo e no site
 
-Os botões usam o navegador seguro do aparelho, retornam a `nacional://auth/social` e recebem a mesma sessão JWT/refresh do login tradicional. O app consulta a disponibilidade na API. No iOS, a opção Google aparece quando a alternativa Apple está habilitada. O login por e-mail continua disponível, inclusive no painel e na versão web.
+No aplicativo instalado, os botões usam o navegador do aparelho e retornam a `nacional://auth/social`. No site, o provedor retorna à API e a API redireciona para a raiz de `SOCIAL_WEB_ORIGIN`. Ambos usam a sessão do login por e-mail. No iOS, a opção Google aparece quando a alternativa Apple está habilitada. Na raiz do site, o formulário de e-mail atende torcedores e equipe. A API retorna o cargo e a equipe segue para `/acesso/`.
 
 Preencha o `.env` **da raiz na VPS** (o Compose repassa somente à API). Para uma API executada diretamente por Node, use `apps/api/.env`:
 
 ```dotenv
-SOCIAL_PUBLIC_API_URL=https://api-esporte.testes-techcode.shop
+SOCIAL_PUBLIC_API_URL=https://api.esportedepatos.com.br
+SOCIAL_WEB_ORIGIN=https://esportedepatos.com.br
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
 APPLE_SERVICE_ID=
@@ -49,7 +50,7 @@ Nenhuma credencial privada deve usar prefixo `EXPO_PUBLIC_`, ir para o app ou se
 No Google Cloud, configure o consentimento e crie um cliente OAuth do tipo **Aplicativo da Web**, pois quem troca o código é a API. Cadastre exatamente este URI de redirecionamento:
 
 ```text
-https://api-esporte.testes-techcode.shop/v1/auth/social/google/callback
+https://api.esportedepatos.com.br/v1/auth/social/google/callback
 ```
 
 Preencha o Client ID e Client Secret no servidor. Durante o modo de testes do consentimento, inclua os e-mails autorizados como usuários de teste. Esta implementação não usa o SDK nativo Google Sign-In nem exige segredo no APK. Referência: [Google OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect).
@@ -59,11 +60,11 @@ Preencha o Client ID e Client Secret no servidor. Durante o modo de testes do co
 Em **Apple Developer → Certificates, Identifiers & Profiles**, use a equipe que publicou o app:
 
 1. Em **Identifiers → App IDs**, abra **Socio Esporte (`vl.esporte`)**, marque **Sign in with Apple** e salve como App ID principal.
-2. Crie um **Services ID** com o identificador `vl.esporte.signin`. Abra o identificador, habilite **Sign in with Apple** e configure o App ID principal `vl.esporte`. Informe `api-esporte.testes-techcode.shop` em **Domains and Subdomains** e o endereço abaixo em **Return URLs**.
+2. Crie um **Services ID** com o identificador `vl.esporte.signin`. Abra o identificador, habilite **Sign in with Apple** e configure o App ID principal `vl.esporte`. Inclua `api.esportedepatos.com.br` em **Domains and Subdomains** e o endereço abaixo em **Return URLs**.
 3. Em **Keys → +**, crie uma chave com a capacidade **Sign in with Apple** associada ao App ID principal. Anote o **Key ID** e baixe a chave `.p8`. A chave de App Store Connect usada pelo Expo Submit tem outra finalidade. [Configuração para web da Apple](https://developer.apple.com/help/account/capabilities/configure-sign-in-with-apple-for-the-web/)
 
 ```text
-https://api-esporte.testes-techcode.shop/v1/auth/social/apple/callback
+https://api.esportedepatos.com.br/v1/auth/social/apple/callback
 ```
 
 No `.env` da VPS, use `APPLE_SERVICE_ID=vl.esporte.signin`, o Team ID da equipe em `APPLE_SIGN_IN_TEAM_ID` e o ID da chave de login em `APPLE_SIGN_IN_KEY_ID`. No PowerShell, copie a chave em base64 para colar em `APPLE_SIGN_IN_PRIVATE_KEY_BASE64`.
