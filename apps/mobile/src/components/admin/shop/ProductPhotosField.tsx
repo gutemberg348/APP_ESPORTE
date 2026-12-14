@@ -9,7 +9,7 @@ import { pickUploadFile } from '../../../services/upload-file';
 import { messageOf } from '../../../utils/format';
 import { ProductImage } from '../../shop/ProductImage';
 import { Text } from '../../Typography';
-import { AdminButton, AdminField, AdminNotice, AdminSection } from '../AdminControls';
+import { AdminButton, AdminField, AdminNotice } from '../AdminControls';
 
 export function ProductPhotosField({ images, onChange, disabled, onBusyChange }: { images: string[]; onChange: (images: string[]) => void; disabled: boolean; onBusyChange: (busy: boolean) => void }) {
   const { token } = useSession(), { colors } = useTheme();
@@ -30,7 +30,9 @@ export function ProductPhotosField({ images, onChange, disabled, onBusyChange }:
     finally { lock.current = false; setUploading(null); onBusyChange(false); }
   }
   const busy = disabled || uploading !== null;
-  return <AdminSection title="Fotos" description="Envie do computador ou celular, ou cole um link HTTPS. Até 8 fotos de 5 MB. A primeira será a capa.">
+  return <View style={{ gap: 10, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 12 }}>
+    <Text heading style={{ color: colors.text, fontSize: 15, fontWeight: '700' }}>Fotos do produto</Text>
+    <Text style={{ color: colors.muted, fontSize: 12, lineHeight: 18 }}>A primeira foto aparece como capa na loja.</Text>
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
       <AdminButton label="Enviar foto" icon={Upload} primary loading={uploading !== null} disabled={busy || (images.length >= SHOP_IMAGE_MAX_COUNT && images.every((value) => value.trim()))} onPress={() => void upload()} />
       <AdminButton label="Adicionar link" icon={Link} disabled={busy || images.length >= SHOP_IMAGE_MAX_COUNT} onPress={() => { setError(''); onChange([...images, '']); }} />
@@ -50,5 +52,5 @@ export function ProductPhotosField({ images, onChange, disabled, onBusyChange }:
         <AdminButton label="Remover" icon={Trash2} variant="ghost" size="small" disabled={busy} onPress={() => onChange(images.filter((_, i) => i !== index))} />
       </View>
     </View>)}
-  </AdminSection>;
+  </View>;
 }

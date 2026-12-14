@@ -18,6 +18,6 @@ const appFonts = Platform.OS === 'web'
   : fontAssets;
 export default function App() {
   const [loaded, error] = useFonts(appFonts);
-  if (Platform.OS !== 'web' && !loaded && !error) return null;
-  return <SafeAreaProvider><KeyboardProvider preload={false}><ThemeProvider><SessionProvider><AppNavigator /></SessionProvider></ThemeProvider></KeyboardProvider></SafeAreaProvider>;
+  const fontsReady = Platform.OS === 'web' || loaded || !!error;
+  return <SafeAreaProvider><KeyboardProvider preload={false}><ThemeProvider><SessionProvider><AppNavigator fontsReady={fontsReady} /></SessionProvider></ThemeProvider></KeyboardProvider></SafeAreaProvider>;
 }

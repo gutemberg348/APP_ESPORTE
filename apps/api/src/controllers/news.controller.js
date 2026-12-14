@@ -14,11 +14,12 @@ const httpsMedia = text(1, 2048).refine(value => {
   } catch { return false; }
 }, 'Informe um link HTTPS direto para a mídia.');
 const uploadedImage = z.string().regex(/^\/media\/shop\/upload-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.webp$/);
+const editorialImage = z.string().regex(/^\/media\/shop\/noticia-[a-z0-9-]+-[a-f0-9]{10}\.webp$/);
 const fields = z.object({
   title: text(3, 100),
   summary: text(5, 180),
   body: text(10, 15000),
-  imageUrl: z.union([httpsMedia, uploadedImage]).nullable(),
+  imageUrl: z.union([httpsMedia, uploadedImage, editorialImage]).nullable(),
   videoUrl: httpsMedia.nullable(),
   published: z.boolean(),
 });

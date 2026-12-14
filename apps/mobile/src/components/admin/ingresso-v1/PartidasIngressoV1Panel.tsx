@@ -16,6 +16,8 @@ import {
   AdminToggle,
 } from '../AdminControls';
 import { AdminBadge } from '../AdminLayout';
+import { AdminOptions } from '../AdminOptions';
+import { club } from '../../../config/club';
 import { useTheme } from '../../../theme/ThemeProvider';
 import {
   ingressoV1Api,
@@ -158,6 +160,13 @@ export function PartidasIngressoV1Panel({
     }
   }, [createOpen]);
 
+  useEffect(() => {
+    if (!modalOpen || editing || estadioId || loading) return;
+    const available = estadios.filter(estadio => estadio.ativo && estadio.setores?.some(setor => setor.ativo));
+    const onlyStadium = available.length === 1 ? available[0] : undefined;
+    if (onlyStadium) handleChangeEstadio(onlyStadium.id);
+  }, [modalOpen, editing, estadioId, loading, estadios]);
+
   function buildAlocacoesFromStadium(
     targetEstadioId: string,
     targetTemplateVendaId?: string,
@@ -195,7 +204,7 @@ export function PartidasIngressoV1Panel({
     setEditing(null);
     setEstadioId('');
     setTemplateVendaId('');
-    setTimeMandante('');
+    setTimeMandante(club.name);
     setTimeVisitante('');
     setDataPartida(''); setInicioVendas(''); setFimVendas('');
     setStatus('PUBLICADA');
@@ -474,9 +483,18 @@ export function PartidasIngressoV1Panel({
       {modalOpen && (
         <Sheet
           visible
+          editor
           title={newMatchDate ? 'Confirmar mudança de data' : editing ? 'Editar partida' : 'Cadastrar partida'}
+          description={newMatchDate ? undefined : 'Preencha os dados do jogo e confira os ingressos antes de salvar.'}
           closeDisabled={busy}
           onClose={newMatchDate ? dismissDateChange : () => setModalOpen(false)}
+          footer={!newMatchDate && <>
+            {!!formError && <AdminNotice tone="error">{formError}</AdminNotice>}
+            <View style={{ flexDirection: 'row', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 8 }}>
+              <AdminButton label="Cancelar" onPress={() => setModalOpen(false)} disabled={busy} />
+              <AdminButton primary label="Salvar partida" loading={busy} onPress={() => void save()} />
+            </View>
+          </>}
         >
           {newMatchDate && editing ? (
             <>
@@ -503,7 +521,7 @@ export function PartidasIngressoV1Panel({
             </>
           ) : (
             <>
-          <AdminSection title="Dados do jogo e estádio">
+          <View style={{ gap: 12 }}>
             <AdminFormGrid>
               <AdminSelect
                 label="Estádio"
@@ -516,9 +534,9 @@ export function PartidasIngressoV1Panel({
                 }))}
                 onChange={handleChangeEstadio}
               />
-              {!editing && (
+              {!editing && templatesDoEstadio.length > 0 && (
                 <AdminSelect
-                  label="Template de venda (opcional)"
+                  label="Modelo de venda (opcional)"
                   value={templateVendaId}
                   disabled={busy}
                   options={[
@@ -532,7 +550,7 @@ export function PartidasIngressoV1Panel({
                 label="Time Mandante"
                 value={timeMandante}
                 onChange={setTimeMandante}
-                placeholder="Ex.: Cruzeiro / Nacional de Patos"
+                placeholder="Nome do time da casa"
                 required
                 editable={!busy}
               />
@@ -540,7 +558,7 @@ export function PartidasIngressoV1Panel({
                 label="Time Visitante"
                 value={timeVisitante}
                 onChange={setTimeVisitante}
-                placeholder="Ex.: Atlético-MG / Treze"
+                placeholder="Nome do adversário"
                 required
                 editable={!busy}
               />
@@ -565,20 +583,24 @@ export function PartidasIngressoV1Panel({
               onChange={setVendasAtivas}
               disabled={busy}
             />
-          </AdminSection>
-
-          <AdminSection title="Período das vendas"><AdminFormGrid>
+          </View>
+          {!estadioId && !loading && !estadios.length && <AdminNotice tone="warning">Cadastre um estádio com setores no menu Partidas → Estádios.</AdminNotice>}
+          <AdminOptions title="Horários de venda e portaria" description={inicioVendas || fimVendas || portariaAtiva || portariaAbreEm || portariaFechaEm
+            ? 'Esta partida tem horários ou portaria configurados.' : 'Opcional. A portaria pode ser aberta depois pelo calendário.'}>
+          <AdminFormGrid>
             <AdminDateTimeField optional label="Abertura" value={inicioVendas} onChange={setInicioVendas} disabled={busy} />
             <AdminDateTimeField optional label="Encerramento" value={fimVendas} onChange={setFimVendas} disabled={busy} />
-          </AdminFormGrid></AdminSection>
-          <AdminSection title="Horário da portaria" description="Sem horários personalizados, permite entrada de 2 horas antes até 4 horas depois do início do jogo. A partida deve estar publicada ou esgotada.">
+          </AdminFormGrid>
+          <Text style={{ color: colors.muted, fontSize: 12, lineHeight: 18 }}>Com a portaria habilitada, o horário padrão vai de 2 horas antes a 4 horas depois do início do jogo.</Text>
             <AdminToggle label="Habilitar portaria desta partida" value={portariaAtiva} onChange={setPortariaAtiva} disabled={busy} />
             <AdminFormGrid>
               <AdminDateTimeField optional label="Abertura personalizada (opcional)" value={portariaAbreEm} onChange={setPortariaAbreEm} disabled={busy} />
               <AdminDateTimeField optional label="Fechamento personalizado (opcional)" value={portariaFechaEm} onChange={setPortariaFechaEm} disabled={busy} />
             </AdminFormGrid>
-          </AdminSection>
-          <AdminSection title="Setores do estádio e preços dos lotes na partida">
+          </AdminOptions>
+          <AdminOptions title="Setores, preços e cotas" description={alocacoesDraft.length
+            ? alocacoesDraft.map(setor => setor.nomeSetor + ': ' + setor.lotes.filter(lote => lote.ativo).map(lote => lote.nome + ' R$ ' + lote.preco).join(', ')).slice(0, 3).join(' · ') + (alocacoesDraft.length > 3 ? '…' : '')
+            : 'Escolha um estádio para ver os ingressos.'}>
             {!estadioId ? (
               <Text style={{ color: colors.muted, fontSize: 12 }}>
                 Selecione o estádio acima para carregar os setores da partida.
@@ -650,10 +672,7 @@ export function PartidasIngressoV1Panel({
                 ))}
               </View>
             )}
-          </AdminSection>
-
-          {!!formError && <AdminNotice tone="error">{formError}</AdminNotice>}
-          <Button label="Salvar partida" loading={busy} onPress={() => void save()} />
+          </AdminOptions>
             </>
           )}
         </Sheet>

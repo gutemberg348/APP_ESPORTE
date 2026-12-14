@@ -1,9 +1,10 @@
 import { MembershipScreen } from '../screens/MembershipScreen';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { View, Pressable, StyleSheet, useWindowDimensions, Linking, Platform } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useReducedMotion } from 'react-native-reanimated';
 import { Sun, Moon, Bell, Ellipsis, Crown } from 'lucide-react-native';
 import type { Tab, Partner } from '@nacional/shared/types';
 import type { TicketSection } from '../utils/ticket-state';
@@ -20,6 +21,7 @@ import { FanZoneScreen } from '../screens/FanZoneScreen';
 import { ProfileScreen } from '../screens/ProfileScreen';
 import { SchoolScreen } from '../screens/SchoolScreen';
 import { ClubLoading } from '../components/ClubArrival';
+import { ClubOpening } from '../components/ClubOpening';
 import { ClubTabs } from './ClubTabs';
 import { GuestNavigator, browserAuthMode } from './GuestNavigator';
 import { NewsScreen } from '../screens/NewsScreen';
@@ -49,11 +51,44 @@ function StaffFrame({ children }: React.PropsWithChildren) {
   const { colors, isDark } = useTheme();
   return <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}><StatusBar style={isDark ? 'light' : 'dark'} />{children}</SafeAreaView>;
 }
-export function AppNavigator() {
+const openingSeenKey = 'esporte.abertura-v2';
+
+function showClubOpening() {
+  if (club.id !== 'esporte') return false;
+  if (Platform.OS !== 'web') return true;
+  const { pathname, search, hash } = window.location;
+  if (!['/', '/app', '/app/'].includes(pathname) || new URLSearchParams(search).has('ref') || new URLSearchParams(hash.slice(1)).has('social')) return false;
+  try { return window.sessionStorage.getItem(openingSeenKey) !== '1'; }
+  catch { return true; }
+}
+
+export function AppNavigator({ fontsReady }: { fontsReady: boolean }) {
+  const { colors } = useTheme();
+  const { loading } = useSession();
+  const recovery = usePasswordRecoveryLink();
+  const reducedMotion = useReducedMotion();
+  const [opening, setOpening] = useState<'playing' | 'finished' | 'skipped'>(() => showClubOpening() ? (reducedMotion ? 'finished' : 'playing') : 'skipped');
+  const closeOpening = useCallback((next: 'finished' | 'skipped') => {
+    if (Platform.OS === 'web') {
+      try { window.sessionStorage.setItem(openingSeenKey, '1'); } catch { /* The current visit can continue. */ }
+    }
+    setOpening(current => current === 'skipped' ? current : next);
+  }, []);
+  const finishOpening = useCallback(() => closeOpening('finished'), [closeOpening]);
+  const launching = !recovery.link && opening !== 'skipped' && (opening === 'playing' || loading || !fontsReady);
+
+  return <View style={[layout.fill, { backgroundColor: colors.outer }]}>
+    <View style={launching ? layout.hidden : layout.fill}>
+      {fontsReady ? <AppRoutes launching={launching} recovery={recovery} /> : <ClubLoading label="Carregando Sócio Esporte…" />}
+    </View>
+    {launching && <ClubOpening animate={opening === 'playing'} onComplete={finishOpening} onSkip={() => closeOpening('skipped')} />}
+  </View>;
+}
+
+function AppRoutes({ launching, recovery }: { launching: boolean; recovery: ReturnType<typeof usePasswordRecoveryLink> }) {
   const { colors, isDark } = useTheme();
   const { member, loading, bootError, retry, demoMode, resumeDemo, clearSession } = useSession();
   const { portal, navigate } = useWebPortal();
-  const recovery = usePasswordRecoveryLink();
   useEffect(() => {
     if (member && browserAuthMode()) window.history.replaceState(null, '', '/');
   }, [member?.id]);
@@ -78,7 +113,7 @@ export function AppNavigator() {
   }
   if (member?.role === 'CASHIER') return <PaymentsProvider><CashierScreen /></PaymentsProvider>;
   return <View style={{ flex: 1, backgroundColor: colors.outer, alignItems: 'center' }}><StatusBar style={isDark ? 'light' : 'dark'} /><SafeAreaView edges={member?.role === 'ADMIN' ? [] : ['top']} style={{ flex: 1, width: '100%', maxWidth: member?.role === 'ADMIN' ? undefined : 448, backgroundColor: colors.background }}>
-    {loading ? <ClubLoading label="Carregando Sócio Esporte…" /> : bootError ? <View style={[layout.center, { padding: 32, gap: 16 }]}><Text style={{ color: colors.danger, textAlign: 'center' }}>{bootError}</Text><Button label="Tentar novamente" onPress={() => void retry()} /></View> : member ? <ClubProvider><PaymentsProvider><MainNavigator /></PaymentsProvider></ClubProvider> : demoMode ? <View style={[layout.center, { padding: 32, gap: 22 }]}><Crest size={78} height={98} /><Text heading style={{ color: colors.text, fontSize: 28, lineHeight: 36, fontWeight: '800', textAlign: 'center' }}>Sua torcida está aqui.</Text><Button label={`Voltar ao ${club.shortName}`} onPress={resumeDemo} /></View> : <GuestNavigator />}
+    {loading ? <ClubLoading label="Carregando Sócio Esporte…" /> : bootError ? <View style={[layout.center, { padding: 32, gap: 16 }]}><Text style={{ color: colors.danger, textAlign: 'center' }}>{bootError}</Text><Button label="Tentar novamente" onPress={() => void retry()} /></View> : member ? <ClubProvider><PaymentsProvider><MainNavigator /></PaymentsProvider></ClubProvider> : demoMode ? <View style={[layout.center, { padding: 32, gap: 22 }]}><Crest size={78} height={98} /><Text heading style={{ color: colors.text, fontSize: 28, lineHeight: 36, fontWeight: '800', textAlign: 'center' }}>Sua torcida está aqui.</Text><Button label={`Voltar ao ${club.shortName}`} onPress={resumeDemo} /></View> : <GuestNavigator launching={launching} />}
   </SafeAreaView></View>;
 }
 function MainNavigator() {
@@ -148,4 +183,8 @@ function MainNavigator() {
     {referral && <ReferralSheet kind={referral} onClose={() => setReferral(null)} />}{feature && <FeatureSheet key={feature} feature={feature} onClose={() => setFeature(null)} onNavigate={open} />}{partner && <PartnerSheet partner={partner} onClose={() => setPartner(null)} />}{stadium && <StadiumModal onClose={() => setStadium(false)} />}
   </View>;
 }
-const layout = StyleSheet.create({ center: { flex: 1, alignItems: 'center', justifyContent: 'center' } });
+const layout = StyleSheet.create({
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  fill: { flex: 1, minHeight: 0 },
+  hidden: { display: 'none' },
+});

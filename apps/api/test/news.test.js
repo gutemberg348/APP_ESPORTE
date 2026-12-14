@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readdir, readFile } from 'node:fs/promises';
+import { once } from 'node:events';
 import { PGlite } from '@electric-sql/pglite';
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
 import { PrismaPg } from '@prisma/adapter-pg';
@@ -29,6 +30,19 @@ test('public news excludes drafts and other clubs and admin edits are versioned'
     authenticate: async token => ({ user: token === 'fixture.admin.valid' ? admin : { id: 'visitor', role: 'USER', active: true } }),
     logger: { info() {}, error() {} },
   });
+  const initial = await client.newsArticle.findMany({ where: { tenantSlug: 'nacional-patos' } });
+  assert.equal(initial.length, 3);
+  const web = app.listen(0, '127.0.0.1');
+  t.after(() => web.close());
+  await once(web, 'listening');
+  for (const news of initial) {
+    assert.ok(news.publishedAt);
+    assert.equal(news.videoUrl, null);
+    const cover = await fetch('http://127.0.0.1:' + web.address().port + news.imageUrl);
+    assert.equal(cover.status, 200);
+    assert.equal(cover.headers.get('content-type'), 'image/webp');
+    assert.ok((await cover.arrayBuffer()).byteLength > 0);
+  }
   const draft = { title: 'Agenda do clube', summary: 'Confira os próximos jogos', body: 'Texto completo da matéria para a torcida.', imageUrl: 'https://media.example.test/capa.jpg', videoUrl: null, published: false };
   const write = (path, method, body, role = 'admin') => inject(app, path, { method, headers: { authorization: ['Bearer fixture', role, 'valid'].join('.'), 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const responseData = async response => (await response.json()).data;

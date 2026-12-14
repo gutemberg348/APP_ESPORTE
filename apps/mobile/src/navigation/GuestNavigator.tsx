@@ -3,7 +3,7 @@ import { BackHandler, Platform, Pressable, ScrollView, StyleSheet, View } from '
 import { BlurTargetView, BlurView } from 'expo-blur';
 import { LogIn } from 'lucide-react-native';
 import type { Match } from '@nacional/shared/types';
-import { ClubArrivalMark } from '../components/ClubArrival';
+import { Crest } from '../components/Crest';
 import { ClubTvChannels } from '../components/ClubTvChannels';
 import { Sheet } from '../components/Sheet';
 import { StadiumModal } from '../components/StadiumModal';
@@ -31,7 +31,7 @@ export function browserAuthMode(): AuthMode | null {
   return path === authPaths.login ? 'login' : path === authPaths.register ? 'register' : null;
 }
 
-export function GuestNavigator() {
+export function GuestNavigator({ launching }: { launching: boolean }) {
   const { colors, isDark } = useTheme();
   const { socialError } = useSession();
   const [auth, setAuth] = useState<AuthMode | null>(() => browserAuthMode() || (socialError ? 'login' : null));
@@ -56,10 +56,10 @@ export function GuestNavigator() {
   }, [matchAttempt]);
 
   useEffect(() => {
-    if (auth || tab !== 'home' || prompt !== 'waiting') return;
+    if (launching || auth || tab !== 'home' || prompt !== 'waiting') return;
     const timer = setTimeout(() => setPrompt('open'), 5000);
     return () => clearTimeout(timer);
-  }, [auth, prompt, tab]);
+  }, [auth, prompt, tab, launching]);
 
   useEffect(() => {
     if (auth) return;
@@ -114,7 +114,7 @@ export function GuestNavigator() {
     <BlurTargetView ref={blurTarget} style={[styles.fill, auth && styles.hidden]}
       accessibilityElementsHidden={showPrompt} importantForAccessibility={showPrompt ? 'no-hide-descendants' : 'auto'}>
       <View style={[styles.header, { backgroundColor: colors.header, borderColor: colors.border }]}>
-        <ClubArrivalMark size={50} />
+        <Crest size={43} />
         <View style={styles.clubName}>
           <Text heading numberOfLines={1} style={{ color: colors.text, fontWeight: '800', fontSize: 16, lineHeight: 22 }}>{club.programName}</Text>
           <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 11, lineHeight: 16 }}>{club.name}</Text>

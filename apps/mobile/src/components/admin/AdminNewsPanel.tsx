@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { FilePlus, ImagePlus, Pencil } from 'lucide-react-native';
+import { ChevronDown, FilePlus, ImagePlus, Pencil } from 'lucide-react-native';
 import type { AdminNewsArticle, NewsFields } from '@nacional/shared/types';
 import { SHOP_IMAGE_MAX_BYTES, SHOP_IMAGE_MIME_TYPES } from '@nacional/shared/shop-media';
 import { newsApi } from '../../services/news';
@@ -14,6 +14,12 @@ import { Text } from '../Typography';
 import { AdminButton, AdminField, AdminNotice, AdminSection } from './AdminControls';
 
 const blank: NewsFields = { title: '', summary: '', body: '', imageUrl: null, videoUrl: null };
+const summaryFromBody = (body: string) => {
+  const text = body.trim().replace(/\s+/g, ' ');
+  if (text.length <= 180) return text;
+  const excerpt = text.slice(0, 179);
+  return (excerpt.replace(/\s+\S*$/, '') || excerpt) + '…';
+};
 
 function NewsEditor({ original, token, onClose, onSaved }: {
   original: AdminNewsArticle | null;
@@ -21,11 +27,14 @@ function NewsEditor({ original, token, onClose, onSaved }: {
   onClose: () => void;
   onSaved: (published: boolean) => void;
 }) {
+  const { colors } = useTheme();
   const [form, setForm] = useState<NewsFields>(original || blank);
+  const [extra, setExtra] = useState(Boolean(original?.videoUrl));
   const [error, setError] = useState('');
   const [working, setWorking] = useState<'upload' | 'publish' | 'draft' | null>(null);
   const lock = useRef(false);
   const change = <K extends keyof NewsFields,>(key: K, value: NewsFields[K]) => setForm(current => ({ ...current, [key]: value }));
+  const summary = form.summary.trim() || summaryFromBody(form.body);
 
   async function upload() {
     if (lock.current) return;
@@ -41,9 +50,9 @@ function NewsEditor({ original, token, onClose, onSaved }: {
 
   async function save(published: boolean) {
     if (lock.current) return;
-    const { title, summary, body, imageUrl, videoUrl } = form;
-    if (title.trim().length < 3 || summary.trim().length < 5 || body.trim().length < 10) {
-      setError('Preencha o título, o resumo e o texto completo.'); return;
+    const { title, body, imageUrl, videoUrl } = form;
+    if (title.trim().length < 3 || body.trim().length < 10 || summary.length < 5) {
+      setError('Preencha o título e o texto da notícia. Se editar o resumo, use pelo menos cinco caracteres.'); return;
     }
     if (published && !imageUrl?.trim() && !videoUrl?.trim()) {
       setError('Adicione uma foto ou um vídeo de capa para publicar.'); return;
@@ -56,29 +65,40 @@ function NewsEditor({ original, token, onClose, onSaved }: {
     finally { lock.current = false; setWorking(null); }
   }
 
-  return <Sheet visible centered title={original ? 'Editar notícia' : 'Nova notícia'} onClose={onClose} closeDisabled={!!working}>
-    <AdminField label="Título" required value={form.title} onChange={value => change('title', value)} maxLength={100} editable={!working} />
-    <AdminField label="Resumo para o feed" required value={form.summary} onChange={value => change('summary', value)}
-      maxLength={180} multiline editable={!working} />
-    <AdminField label="Texto completo" required value={form.body} onChange={value => change('body', value)} maxLength={15000} multiline editable={!working} />
-    <AdminField label="Foto de capa" value={form.imageUrl || ''} onChange={value => change('imageUrl', value)} maxLength={2048}
-      autoCapitalize="none" autoCorrect={false} editable={!working} hint="Cole um link HTTPS ou envie uma foto do seu dispositivo." />
-    <View style={{ alignItems: 'flex-start' }}>
-      <AdminButton icon={ImagePlus} label="Enviar foto" onPress={() => void upload()} loading={working === 'upload'} disabled={!!working} />
-    </View>
-    <AdminField label="Vídeo de capa (opcional)" value={form.videoUrl || ''} onChange={value => change('videoUrl', value)}
-      maxLength={2048} autoCapitalize="none" autoCorrect={false} editable={!working}
-      hint="Cole um link HTTPS direto para um MP4. Se adicionar também uma foto, ela aparece enquanto o vídeo carrega." />
-    {!!form.imageUrl && <View style={{ height: 142, borderRadius: 13, overflow: 'hidden' }}>
-      <NewsCover item={form} play={false} preview={false} />
-    </View>}
-    {!!error && <AdminNotice tone="error">{error}</AdminNotice>}
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 9 }}>
-      <AdminButton primary label={original?.publishedAt ? 'Salvar alterações' : 'Publicar notícia'} loading={working === 'publish'}
-        disabled={!!working} onPress={() => void save(true)} />
+  return <Sheet visible editor title={original ? 'Editar notícia' : 'Nova notícia'}
+    description="Adicione uma capa, um título e escreva a matéria." onClose={onClose} closeDisabled={!!working}
+    footer={<>
+      {!!error && <AdminNotice tone="error">{error}</AdminNotice>}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 9 }}>
       <AdminButton label={original?.publishedAt ? 'Salvar e retirar do ar' : 'Salvar rascunho'} loading={working === 'draft'}
         disabled={!!working} onPress={() => void save(false)} />
+      <AdminButton primary label={original?.publishedAt ? 'Salvar alterações' : 'Publicar notícia'} loading={working === 'publish'}
+        disabled={!!working} onPress={() => void save(true)} />
+      </View>
+    </>}>
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 13, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.soft }}>
+      <View style={{ width: 56, height: 66, borderRadius: 9, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface }}>
+        {form.imageUrl ? <NewsCover item={form} play={false} /> : <ImagePlus size={24} color={colors.primary} />}
+      </View>
+      <View style={{ flex: 1, minWidth: 124, gap: 5 }}>
+        <Text style={{ color: colors.text, fontWeight: '700' }}>Capa da notícia</Text>
+        <Text style={{ color: colors.muted, fontSize: 12, lineHeight: 18 }}>Prefira uma foto vertical para o feed.</Text>
+      </View>
+      <AdminButton label={form.imageUrl ? 'Trocar foto' : 'Enviar foto'} size="small" onPress={() => void upload()}
+        loading={working === 'upload'} disabled={!!working} />
     </View>
+    <AdminField label="Título" required value={form.title} onChange={value => change('title', value)} placeholder="Escreva a manchete" maxLength={100} editable={!working} />
+    <AdminField label="Texto da notícia" required value={form.body} onChange={value => change('body', value)} placeholder="Escreva a matéria aqui" maxLength={15000} multiline editable={!working} />
+    <AdminButton label={extra ? 'Recolher resumo e links de mídia' : 'Editar resumo ou usar link de mídia'} icon={ChevronDown}
+      onPress={() => setExtra(value => !value)} disabled={!!working} />
+    {extra && <>
+      <AdminField label="Resumo do feed" value={form.summary} onChange={value => change('summary', value)} maxLength={180}
+        placeholder={summary || 'Gerado a partir do início da matéria'} hint="Deixe em branco para usar o início da matéria." multiline editable={!working} />
+      <AdminField label="Link da foto" value={form.imageUrl || ''} onChange={value => change('imageUrl', value || null)} maxLength={2048}
+        autoCapitalize="none" autoCorrect={false} editable={!working} hint="Use um endereço HTTPS para uma foto externa." />
+      <AdminField label="Link do vídeo" value={form.videoUrl || ''} onChange={value => change('videoUrl', value || null)}
+        maxLength={2048} autoCapitalize="none" autoCorrect={false} editable={!working} hint="Use um link HTTPS direto para um arquivo MP4." />
+    </>}
   </Sheet>;
 }
 
