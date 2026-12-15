@@ -9,3 +9,8 @@ export function shopNextSteps(order: ShopOrder): ShopOrderStatus[] {
 }
 export function safeShopUrl(value: string) { try { const url = new URL(value); return url.protocol === 'https:' && !url.username && !url.password ? url.toString() : null; } catch { return null; } }
 export const shopDate = (value: string) => new Date(value).toLocaleString('pt-BR', { timeZone: 'America/Fortaleza', dateStyle: 'short', timeStyle: 'short' });
+
+export function shopQuantityLimit(available: number, inCart: number, cartCount: number, cartLines: number) {
+  if (inCart === 0 && cartLines >= 20) return 0;
+  return Math.max(0, Math.min(available - inCart, 20 - inCart, 50 - cartCount));
+}

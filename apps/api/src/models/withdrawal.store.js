@@ -28,8 +28,8 @@ const include = {
   },
   _count: { select: { attachments: { where: { removedAt: null } } } },
 };
-export function createWithdrawalStore(db, { now = () => new Date() } = {}) {
-  const finance = createFinanceStore(db, { now });
+export function createWithdrawalStore(db, { now = () => new Date(), directClubReceipts = false } = {}) {
+  const finance = createFinanceStore(db, { now, directClubReceipts });
   const audit = (tx, actorId, action, entityId, details) =>
     tx.auditLog.create({ data: { actorId, action, entityId, details } });
   async function pending(tx) {
@@ -56,11 +56,11 @@ export function createWithdrawalStore(db, { now = () => new Date() } = {}) {
     return {
       ...balance,
       withdrawalWeekdays,
-      canRequestToday,
-      nextRequestDate: canRequestToday ? null : date.toISOString().slice(0, 10),
+      canRequestToday: !directClubReceipts && canRequestToday,
+      nextRequestDate: directClubReceipts || canRequestToday ? null : date.toISOString().slice(0, 10),
       pendingCents: held._sum.amountCents || 0,
       pendingCount: held._count,
-      availableToRequestCents: Math.max(
+      availableToRequestCents: directClubReceipts ? 0 : Math.max(
         0,
         balance.availableCents - (held._sum.amountCents || 0),
       ),
@@ -150,11 +150,16 @@ export function createWithdrawalStore(db, { now = () => new Date() } = {}) {
             );
           return previous;
         }
+        if (directClubReceipts)
+          throw fail(
+            "WITHDRAWAL_DIRECT_RECEIPT",
+            "O PagBank deposita na conta do clube. Acompanhe o acerto em Repasses.",
+          );
         const balance = await summary(tx);
         if (!balance.canRequestToday)
           throw fail(
             "WITHDRAWAL_DAY_CLOSED",
-            "Hoje não é dia de solicitar saque. Confira o próximo dia permitido em Saques.",
+            "Hoje não é dia de solicitar saque. Confira o próximo dia permitido em Repasses.",
           );
         if (input.expectedAvailableCents !== balance.availableToRequestCents)
           throw fail(

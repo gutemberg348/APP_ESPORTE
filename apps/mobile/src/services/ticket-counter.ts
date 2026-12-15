@@ -4,7 +4,7 @@ import { request } from './api';
 import { openReceipt } from './receipt-files';
 
 type Match = { timeMandante: string; timeVisitante: string; dataPartida: string };
-export type CounterLot = { pixAvailable?: boolean; id: string; name: string; unitCents: number; available: number; match: Match & { id: string }; sector: { nome: string; numerado: boolean } };
+export type CounterLot = { pixAvailable?: boolean; pixProvider?: 'pagbank'; id: string; name: string; unitCents: number; available: number; match: Match & { id: string }; sector: { nome: string; numerado: boolean } };
 export type CounterOrder = { id: string; chaveBalcao: string; metodoBalcao: string; statusPagamento: string; expiraEm: string | null; criadoEm: string; valorTotalCentavos: number; partida: Match };
 export type CounterReceipt = CounterOrder & { ingressos: { id: string; status: string; chaveQr?: string; codigoPortaria?: string; nomeTitular: string; alocacao: { setor: { nome: string } } }[] };
 type Printable = { id: string; name: string; mimeType: string; base64: string };
@@ -15,7 +15,7 @@ export const counterApi = {
   recent: (token: string) => request<CounterOrder[]>(base + '/vendas', { token }),
   receipt: (token: string, key: string) => request<CounterReceipt>(base + '/bilhete?key=' + encodeURIComponent(key), { token }),
   settle: (token: string, key: string, pay: boolean) => request<CounterReceipt>(base + '/recebimento', { token, method: 'POST', body: { key, pay } }),
-  sell: (token: string, body: { key: string; cpf: string; lotId: string; unitCents: number; quantity: number; method: string; seat?: { block: number; row: string; first: number } }) =>
+  sell: (token: string, body: { key: string; cpf: string; lotId: string; unitCents: number; quantity: number; method: string; buyer?: { name: string; email: string }; seat?: { block: number; row: string; first: number } }) =>
     request<CounterReceipt>(base + '/vendas', { token, body, method: 'POST', timeoutMs: 30000 }),
 };
 export async function deliverTickets(token: string, key: string, print: boolean) {

@@ -27,6 +27,7 @@ import { AdminSalesReport } from '../components/admin/AdminSalesReport';
 import { AdminGateHistory } from '../components/admin/AdminGateHistory';
 import { AdminPaymentsPanel } from '../components/admin/AdminPaymentsPanel';
 import { AdminThemeProvider } from '../theme/AdminThemeProvider';
+import { AdminModalScope } from '../components/admin/AdminModalBackdrop';
 import { AdminSaleForm } from '../components/admin/AdminSaleForm';
 import { AdminShopPanel } from '../components/admin/shop/AdminShopPanel';
 import { AdminNewsPanel } from '../components/admin/AdminNewsPanel';
@@ -46,7 +47,7 @@ const matchViews = ['Calendário', 'Estádios', 'Templates de setores', 'Templat
 type MatchView = typeof matchViews[number];
 
 export function AdminScreen({ onBack }: { onBack?: () => void }) {
-  return <AdminThemeProvider><AdminWorkspace onBack={onBack} /></AdminThemeProvider>;
+  return <AdminThemeProvider><AdminModalScope><AdminWorkspace onBack={onBack} /></AdminModalScope></AdminThemeProvider>;
 }
 function AdminWorkspace({ onBack }: { onBack?: () => void }) {
   const { token, member, signOut } = useSession();
@@ -54,7 +55,8 @@ function AdminWorkspace({ onBack }: { onBack?: () => void }) {
   const desktop = useDesktopAdmin();
   const owner = member?.role === 'OWNER';
   const [security, setSecurity] = useState(false);
-  const [tab, setTab] = useState(owner ? 'Saques' : 'Visão geral');
+  const [tab, setTab] = useState(owner ? 'Repasses' : 'Visão geral');
+  const [openCommission, setOpenCommission] = useState(false);
   const [matchView, setMatchView] = useState<MatchView>('Calendário');
   const sectionViews = tab === 'Partidas' ? matchViews : [];
   const [legacyGateHistory, setLegacyGateHistory] = useState(false);
@@ -116,6 +118,7 @@ function AdminWorkspace({ onBack }: { onBack?: () => void }) {
   if (tab === 'Bilheteria' && !owner) return <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}><TicketCounterScreen onBack={() => setTab('Ingressos')} /></SafeAreaView>;
   if (security) return <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}><SecurityScreen onBack={() => setSecurity(false)} /></SafeAreaView>;
   function select(section: string, view: MatchView = 'Calendário') {
+    setOpenCommission(false);
     setMatchView(view);
     setSelectedPartidaV1Id(undefined);
     setTab(section);
@@ -170,7 +173,7 @@ function AdminWorkspace({ onBack }: { onBack?: () => void }) {
   return <AdminLayout onCreateMatch={createPartida} onIssueTicket={() => issueTicket()} subpages={sectionViews} currentSubpage={matchView} onSubpage={page => select('Partidas', page as MatchView)} active={tab} onSelect={select} onBack={onBack} onSecurity={() => setSecurity(true)} onSignOut={() => void perform(signOut, false)} refreshing={loading} onRefresh={() => void refresh()} busy={busy} action={headerAction()}>
     {!!error && <Panel style={{ borderColor: colors.danger, borderRadius: 12, padding: 16 }}><Text accessibilityRole="alert" style={{ color: colors.danger, fontSize: 13 }}>{error}</Text></Panel>}
     {!!notice && <Text accessibilityRole="alert" style={{ color: colors.primary, fontSize: 13 }}>{notice}</Text>}
-    {!['Financeiro', 'Saques'].includes(tab) && <AdminPayoutAlert refreshKey={reportRefresh} onOpen={()=>select('Saques')}/>}
+    {!['Financeiro', 'Repasses'].includes(tab) && <AdminPayoutAlert refreshKey={reportRefresh} onOpen={()=>select('Repasses')}/>}
     {sectionViews.length > 0 && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
       {sectionViews.map(view => <AdminButton key={view} label={view} primary={matchView === view} disabled={busy} onPress={() => select('Partidas', view)} />)}
     </View>}
@@ -185,10 +188,10 @@ function AdminWorkspace({ onBack }: { onBack?: () => void }) {
     {tab === 'Pagamentos' && <AdminPaymentsPanel refreshKey={reportRefresh} />}
     {tab === 'Loja' && <AdminShopPanel refreshKey={reportRefresh} onPayments={() => select('Pagamentos')} />}
     {tab === 'Notícias' && token && <AdminNewsPanel token={token} refreshKey={reportRefresh} />}
-    {tab === 'Financeiro' && <AdminFinancePanel refreshKey={reportRefresh} onOpenWithdrawals={() => select('Saques')} />}
-    {tab === 'Saques' && <AdminWithdrawalsPanel refreshKey={reportRefresh} />}
+    {tab === 'Financeiro' && <AdminFinancePanel refreshKey={reportRefresh} openSettings={openCommission} onOpenWithdrawals={() => select('Repasses')} />}
+    {tab === 'Repasses' && <AdminWithdrawalsPanel refreshKey={reportRefresh} />}
     {tab === 'Parceiros' && <AdminPartnersPanel refreshKey={reportRefresh} />}
-    {tab === 'Configurações' && <AdminSettingsPanel refreshKey={reportRefresh} onSelect={select} />}
+    {tab === 'Configurações' && <AdminSettingsPanel refreshKey={reportRefresh} onSelect={select} onOpenCommission={() => { select('Financeiro'); setOpenCommission(true); }} />}
     {tab === 'Email e acesso' && <AdminEmailPanel refreshKey={reportRefresh} users={users} />}
     {tab === 'Partidas' && matchView === 'Estádios' && <EstadiosIngressoV1Panel token={token!} busy={busy} onBusy={setBusy} onNotice={setNotice} onError={setError} createOpen={estadioCreateOpen} onConsumeCreate={() => setEstadioCreateOpen(false)} />}
     {tab === 'Partidas' && matchView === 'Templates de setores' && <TemplatesSetorIngressoV1Panel token={token!} busy={busy} onBusy={setBusy} onNotice={setNotice} onError={setError} createOpen={templateCreateOpen} onConsumeCreate={() => setTemplateCreateOpen(false)} />}

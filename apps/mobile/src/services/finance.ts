@@ -7,6 +7,15 @@ import type {
   TestBalancePreview,
 } from "@nacional/shared/finance";
 import { request } from "./api";
+type TransferInput = {
+  amountCents: number;
+  expectedBalanceCents: number;
+  reference: string;
+  transferredAt: string;
+  notes: string;
+  transferVerified: true;
+  requestKey: string;
+};
 export const financeApi = {
   adoptSale: (token: string, source: "manual" | "counter", id: string, channel: SaleChannel, reason: string, feeCents?: number) =>
     request("/admin/finance/legacy/" + source, { token, method: "POST", body: { id, channel, reason, feeCents } }),
@@ -57,22 +66,15 @@ export const financeApi = {
     }),
   payout: (
     token: string,
-    body: {
-      amountCents: number;
-      expectedBalanceCents: number;
-      reference: string;
-      recipient: string;
-      transferredAt: string;
-      notes: string;
-      transferVerified: true;
-      requestKey: string;
-    },
+    body: TransferInput & { recipient: string },
   ) =>
     request<ClubPayout>("/admin/finance/payouts", {
       token,
       method: "POST",
       body,
     }),
+  recordCompanyTransfer: (token: string, body: TransferInput) =>
+    request<ClubPayout>("/admin/finance/company-transfers", { token, method: "POST", body }),
   voidPayout: (token: string, id: string, reason: string) =>
     request<ClubPayout>("/admin/finance/payouts/void", {
       token,

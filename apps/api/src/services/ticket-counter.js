@@ -1,7 +1,7 @@
 import { appOccupancy, standardLot } from '../models/match-inventory.js';
 import { publicIntent } from '../payments/pix-contract.js';
 import { processTerminalCommand } from './pagbank-counter.js';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { db } from '../config/database.js';
 import { env } from '../config/env.js';
 import { closeCounterReservation, releaseExpiredCounterOrders } from '../models/counter-reservation.js';
@@ -10,6 +10,7 @@ import { captureFinancialPolicy } from '../lib/ticket-finance.js';
 import { serializable } from '../lib/business-rules.js';
 import { AppError } from '../lib/errors.js';
 import { issueTicketInTransaction } from '../models/ingresso-v1-operacao.model.js';
+import { activePixIntent, bankIntentFields, pixConfigured } from '../payments/pix-provider.js';
 
 const ticketSelect = { id: true, status: true, chaveQr: true, codigoPortaria: true, nomeTitular: true,
   blocoEscolhido: true, fileiraEscolhida: true, assentoEscolhido: true,
@@ -35,10 +36,12 @@ export function createTicketCounter(client, slug, settings = env) {
           setor: { select: { nome: true, numerado: true } } } } },
       orderBy: [{ alocacao: { partida: { dataPartida: 'asc' } } }, { nome: 'asc' }] });
     const appUsage = await appOccupancy(client, [...new Set(lots.map(lot => lot.alocacao.id))]);
+    const pixAvailable = await pixConfigured(client, settings, slug);
     return lots.map(lot => {
       const a = lot.alocacao;
       const appUsed = appUsage.get(a.id) || 0;
-      return { id: lot.id, name: lot.nome, unitCents: lot.precoCentavos, match: a.partida, sector: a.setor, pixAvailable: settings.PAYMENT_MODE === 'sicredi',
+      return { id: lot.id, name: lot.nome, unitCents: lot.precoCentavos, match: a.partida, sector: a.setor, pixAvailable,
+        ...(settings.PAYMENT_MODE === 'pagbank' && { pixProvider: 'pagbank' }),
         available: Math.min(lot.quantidadeMaxima - lot.quantidadeVendida - lot.quantidadeReservada - (standardLot(a.lotes)?.id === lot.id ? appUsed : 0), a.capacidadeLiberada - a.quantidadeVendida - a.quantidadeReservada - appUsed) };
     }).filter(lot => lot.available > 0);
   }
@@ -67,19 +70,22 @@ export function createTicketCounter(client, slug, settings = env) {
         if (input.method === 'PAGBANK' && (!settings.PAGBANK_TERMINAL_TOKEN || input.quantity * lot.precoCentavos < 100)) {
           throw new AppError(422, 'TERMINAL_UNAVAILABLE', 'A Moderninha precisa estar habilitada e o total deve ser de pelo menos R$ 1,00.');
         }
-        if (input.method === 'PIX' && settings.PAYMENT_MODE !== 'sicredi') throw new AppError(503, 'SICREDI_DISABLED', 'O Pix Sicredi não está habilitado.');
+        if (input.method === 'PIX' && !await pixConfigured(tx, settings, slug)) throw new AppError(503, 'PIX_DISABLED', 'O Pix da bilheteria não está habilitado.');
         if (input.method === 'PIX' && lot.precoCentavos <= 0) throw new AppError(422, 'FREE_TICKET', 'Este lote é gratuito. Emita a cortesia sem gerar Pix.');
+        const pagBankPix = input.method === 'PIX' && settings.PAYMENT_MODE === 'pagbank';
+        if (pagBankPix && !input.buyer) throw new AppError(422, 'COUNTER_BUYER_REQUIRED', 'Informe o nome e o e-mail do comprador na bilheteria atualizada para gerar o Pix PagBank.');
         const match = lot.alocacao.partida;
         const expiresAt = new Date(Math.min(Date.now() + business.ticketReservationMinutes * 60000, (match.fimVendas || match.dataPartida).getTime()));
         const channel = input.method === 'PAGBANK' ? 'TERMINAL_CARD' : terminal && input.method === 'PIX' ? 'TERMINAL_PIX' : 'COUNTER_' + input.method;
         const financialPolicy = await captureFinancialPolicy(tx, channel);
+        if (pagBankPix) financialPolicy.recipient = 'CLUB';
         const order = await tx.pedidoIngressoV1.create({ data: { financialPolicy, usuarioId: userId, partidaId: lot.alocacao.partidaId,
           statusPagamento: 'PENDENTE', expiraEm: expiresAt, chaveBalcao: input.key, resumoBalcao: digest, metodoBalcao: input.method, valorTotalCentavos: input.quantity * lot.precoCentavos } });
         if (input.method === 'PIX') {
+          const bankFields = await bankIntentFields(tx, settings, userId, { slug, buyer: input.buyer && { ...input.buyer, tax_id: input.cpf } });
           await tx.gatewayIntent.create({ data: {
-            provider: 'sicredi', environment: settings.SICREDI_PIX_ENV, counterOrderId: order.id, generation: 'counter:' + order.id,
-            amountCents: order.valorTotalCentavos, expiresAt, providerReference: settings.SICREDI_PIX_TXID_PREFIX + randomUUID().replaceAll('-', ''),
-            snapshot: { userId, receivingKeyHash: createHash('sha256').update(settings.SICREDI_PIX_RECEIVING_KEY).digest('hex') },
+            ...bankFields, counterOrderId: order.id, generation: 'counter:' + order.id,
+            amountCents: order.valorTotalCentavos, expiresAt,
           } });
         }
         for (let i = 0; i < input.quantity; i++) {
@@ -112,7 +118,7 @@ export function createTicketCounter(client, slug, settings = env) {
       const order = await tx.pedidoIngressoV1.findFirst({ where: { ...own(userId), chaveBalcao: key }, include: { partida: { select: { status: true } } } });
       if (!order) throw new AppError(404, 'COUNTER_NOT_FOUND', 'Reserva não localizada nesta conta.');
       if (order.metodoBalcao === 'PAGBANK' && (pay || order.pagbankTentativa)) throw new AppError(409, 'COUNTER_TERMINAL_ONLY', 'Conclua a cobrança na Moderninha que assumiu a venda.');
-      if (order.metodoBalcao === 'PIX' && pay) throw new AppError(409, 'COUNTER_PIX_BANK_ONLY', 'A confirmação do Pix é feita pelo Sicredi.');
+      if (order.metodoBalcao === 'PIX' && pay) throw new AppError(409, 'COUNTER_PIX_BANK_ONLY', 'A confirmação do Pix é feita pelo provedor.');
       if (order.statusPagamento === 'PENDENTE') {
         if (order.metodoBalcao === 'PIX') await tx.gatewayIntent.update({ where: { counterOrderId: order.id }, data: {
           cancelRequestedAt: new Date(), nextAttemptAt: new Date(), wakeVersion: { increment: 1 }, pixPayload: null } });
@@ -127,7 +133,7 @@ export function createTicketCounter(client, slug, settings = env) {
     const intent = await client.gatewayIntent.findFirst({ where: { counterOrder: { ...own(userId), chaveBalcao: key } } });
     if (!intent) throw new AppError(404, 'COUNTER_PIX_NOT_FOUND', 'Cobrança da bilheteria não localizada.');
     const value = publicIntent(intent);
-    if (settings.PAYMENT_MODE !== 'sicredi' || intent.environment !== settings.SICREDI_PIX_ENV) return { ...value, pixPayload: null, failureCode: 'PAYMENT_PROVIDER_NOT_ACTIVE' };
+    if (!activePixIntent(settings, intent)) return { ...value, pixPayload: null, failureCode: 'PAYMENT_PROVIDER_NOT_ACTIVE' };
     return value;
   }
   async function terminalQueue(userId, includePix = false) {

@@ -66,7 +66,7 @@ export function nextPayoutDate(
       .slice(0, 10),
   };
 }
-export function createFinanceStore(client, { now = () => new Date() } = {}) {
+export function createFinanceStore(client, { now = () => new Date(), directClubReceipts = false } = {}) {
   const settings = (tx = client) =>
     tx.financialSettings.upsert({
       where: { id: "main" },
@@ -89,9 +89,15 @@ export function createFinanceStore(client, { now = () => new Date() } = {}) {
       _sum: { clubCents: true },
     });
     const clubReceipts = await tx.ticketFinancial.aggregate({
-      where: { ...inBalance, heldByClub: true }, _sum: { clubCents: true, companyCents: true },
+      where: { ...inBalance, heldByClub: true },
+      _sum: { grossCents: true, refundedCents: true, gatewayFeeCents: true, clubCents: true, companyCents: true },
     });
-    const sent = await tx.clubPayout.aggregate({
+    const blockedClubReceipts = await tx.ticketFinancial.aggregate({
+      where: { ...inBalance, heldByClub: true, blocked: true },
+      _sum: { companyCents: true },
+    });
+    const transfers = await tx.clubPayout.groupBy({
+      by: ["direction"],
       where: { voidedAt: null },
       _sum: { amountCents: true },
     });
@@ -99,12 +105,16 @@ export function createFinanceStore(client, { now = () => new Date() } = {}) {
       _sum: { grossCents: true, refundedCents: true, gatewayFeeCents: true },
     });
     const unissuedFeeCents = sum(unissued, "gatewayFeeCents");
-    const totalSentCents = sum(sent, "amountCents"),
-      clubEarnedCents = sum(totals, "clubCents") - unissuedFeeCents;
-    const payable = clubEarnedCents - sum(clubReceipts, "clubCents");
+    const totalSentCents = transfers.find((row) => row.direction === "TO_CLUB")?._sum.amountCents ?? 0;
+    const totalPaidToCompanyCents = transfers.find((row) => row.direction === "TO_COMPANY")?._sum.amountCents ?? 0;
+    const clubEarnedCents = sum(totals, "clubCents") - unissuedFeeCents;
+    const clubShareOnReceiptsCents = sum(clubReceipts, "clubCents");
+    const payable = clubEarnedCents - clubShareOnReceiptsCents;
     const commissionOnClubReceiptsCents = sum(clubReceipts, "companyCents");
-    const deductions = totalSentCents + commissionOnClubReceiptsCents;
+    const deductions = totalSentCents + commissionOnClubReceiptsCents - totalPaidToCompanyCents;
+    const outstandingCents = payable - deductions;
     return {
+      directClubReceipts,
       grossCents: sum(totals, "grossCents") + sum(unissued, "grossCents"),
       refundedCents:
         sum(totals, "refundedCents") + sum(unissued, "refundedCents"),
@@ -113,7 +123,14 @@ export function createFinanceStore(client, { now = () => new Date() } = {}) {
       clubEarnedCents,
       totalSentCents,
       commissionOnClubReceiptsCents,
-      outstandingCents: payable - deductions,
+      grossReceivedByClubCents: sum(clubReceipts, "grossCents"),
+      clubRefundedCents: sum(clubReceipts, "refundedCents"),
+      clubGatewayFeeCents: sum(clubReceipts, "gatewayFeeCents"),
+      clubShareOnReceiptsCents,
+      totalPaidToCompanyCents,
+      companyDueCents: Math.max(0, -outstandingCents),
+      companyCollectibleCents: Math.max(0, -outstandingCents - sum(blockedClubReceipts, "companyCents")),
+      outstandingCents,
       availableCents: Math.max(
         0,
         Math.min(payable, sum(ready, "clubCents") - unissuedFeeCents) -
@@ -121,9 +138,11 @@ export function createFinanceStore(client, { now = () => new Date() } = {}) {
       ),
     };
   }
-  async function payoutTransaction(tx, actorId, input, withdrawalId) {
+  async function payoutTransaction(tx, actorId, input, withdrawalId, direction = "TO_CLUB") {
+    const collecting = direction === "TO_COMPANY";
+    const hashedInput = collecting ? { ...input, direction } : withdrawalId ? { ...input, withdrawalId } : input;
     const requestHash = createHash("sha256")
-      .update(JSON.stringify(withdrawalId ? { ...input, withdrawalId } : input))
+      .update(JSON.stringify(hashedInput))
       .digest("hex");
     const previous = await tx.clubPayout.findUnique({
       where: { requestKey: input.requestKey },
@@ -136,46 +155,49 @@ export function createFinanceStore(client, { now = () => new Date() } = {}) {
         );
       return jsonPayout(previous);
     }
+    if (collecting && !directClubReceipts)
+      throw error("COMPANY_SETTLEMENT_DISABLED", "O registro de repasses à empresa está disponível no modo PagBank.");
     if (new Date(input.transferredAt) > now())
       throw error(
         "PAYOUT_FUTURE",
         "Registre somente uma transferência já realizada.",
       );
     const balance = await balances(tx);
-    if (balance.availableCents !== input.expectedBalanceCents)
+    const allowedCents = collecting ? balance.companyCollectibleCents : balance.availableCents;
+    if (allowedCents !== input.expectedBalanceCents)
       throw error(
         "PAYOUT_BALANCE_CHANGED",
         "O saldo mudou. Confira os valores atualizados antes de registrar.",
       );
-    if (input.amountCents > balance.availableCents)
+    if (input.amountCents > allowedCents)
       throw error(
         "PAYOUT_OVER_BALANCE",
-        "O repasse não pode ultrapassar o saldo liberado do time.",
+        collecting ? "O repasse não pode ultrapassar o valor a receber pela empresa." : "O repasse não pode ultrapassar o saldo liberado do time.",
       );
-    const reserved = await tx.withdrawalRequest.aggregate({
-      where: {
-        status: "PENDING",
-        ...(withdrawalId ? { id: { not: withdrawalId } } : {}),
-      },
-      _sum: { amountCents: true },
-    });
-    if (
-      input.amountCents >
-      balance.availableCents - (reserved._sum.amountCents || 0)
-    )
-      throw error(
-        "PAYOUT_RESERVED",
-        "Parte desse saldo já está comprometida com outros pedidos de saque. Confira os pedidos pendentes.",
-      );
+    if (!collecting) {
+      const reserved = await tx.withdrawalRequest.aggregate({
+        where: {
+          status: "PENDING",
+          ...(withdrawalId ? { id: { not: withdrawalId } } : {}),
+        },
+        _sum: { amountCents: true },
+      });
+      if (input.amountCents > allowedCents - sum(reserved, "amountCents"))
+        throw error(
+          "PAYOUT_RESERVED",
+          "Parte desse saldo já está comprometida com outros pedidos de saque. Confira os pedidos pendentes.",
+        );
+    }
     const row = await tx.clubPayout.create({
       data: {
         actorId,
         requestKey: input.requestKey,
         requestHash,
+        direction,
         amountCents: input.amountCents,
-        balanceBeforeCents: BigInt(balance.availableCents),
+        balanceBeforeCents: BigInt(allowedCents),
         reference: input.reference,
-        recipient: input.recipient,
+        recipient: collecting ? (await settings(tx)).companyName : input.recipient,
         transferredAt: new Date(input.transferredAt),
         notes: input.notes,
       },
@@ -183,13 +205,13 @@ export function createFinanceStore(client, { now = () => new Date() } = {}) {
     await tx.auditLog.create({
       data: {
         actorId,
-        action: "CLUB_PAYOUT_RECORDED",
+        action: collecting ? "COMPANY_COMMISSION_TRANSFER_RECORDED" : "CLUB_PAYOUT_RECORDED",
         entityId: row.id,
         details: {
           amountCents: input.amountCents,
           reference: input.reference,
-          balanceBeforeCents: balance.availableCents,
-          balanceAfterCents: balance.availableCents - input.amountCents,
+          balanceBeforeCents: allowedCents,
+          balanceAfterCents: allowedCents - input.amountCents,
         },
       },
     });
@@ -305,7 +327,7 @@ export function createFinanceStore(client, { now = () => new Date() } = {}) {
           const config = await settings(tx),
             totals = await balances(tx);
           const last = await tx.clubPayout.findFirst({
-            where: { voidedAt: null },
+            where: { voidedAt: null, direction: "TO_CLUB" },
             orderBy: { transferredAt: "desc" },
           });
           const first = await tx.ticketFinancial.findFirst({
@@ -412,6 +434,9 @@ export function createFinanceStore(client, { now = () => new Date() } = {}) {
         payoutTransaction(tx, actorId, input),
       );
     },
+    recordCompanyTransfer(actorId, input) {
+      return serializable(client, (tx) => payoutTransaction(tx, actorId, input, null, "TO_COMPANY"));
+    },
     voidPayout(actorId, { id, reason }) {
       return serializable(client, async (tx) => {
         const row = await tx.clubPayout.findUnique({ where: { id } });
@@ -443,6 +468,7 @@ export function createFinanceStore(client, { now = () => new Date() } = {}) {
             details: {
               reason,
               amountCents: row.amountCents,
+              direction: row.direction,
               reference: row.reference,
             },
           },
@@ -476,7 +502,7 @@ export function createFinanceStore(client, { now = () => new Date() } = {}) {
             { ...ticket, financialPolicy: policy },
             {
               providerNetCents:
-                ["ASAAS", "SICREDI"].includes(ticket.payment.method)
+                ["ASAAS", "SICREDI", "PAGBANK"].includes(ticket.payment.method)
                   ? intent?.netCents
                   : undefined,
               blocked: Boolean(

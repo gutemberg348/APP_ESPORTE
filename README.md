@@ -143,7 +143,7 @@ Administração: [gestão de vendas por partida, receita, disponibilidade e hist
 
 Interface administrativa: [componentes reutilizáveis, calendário, selects e organização das páginas](docs/admin-design.md).
 
-Pagamento Pix automático: [Sicredi com certificado mTLS, OAuth, webhook, conciliação e devolução](docs/sicredi-pix.md). Configure `SICREDI_PIX_*` e escolha `PAYMENT_MODE=sicredi`. Asaas foi retirado das configurações e da operação; registros anteriores foram preservados somente para consulta. O checkout V1 permanece separado.
+Para o Pix automático, configure [PagBank](docs/pagbank-pix.md) ou [Sicredi](docs/sicredi-pix.md) na API. O provedor escolhido em `PAYMENT_MODE` recebe as novas cobranças. O histórico do Asaas continua disponível para consulta.
 
 Loja oficial: [produtos, variações, estoque, pedidos, checkout, Pix, Melhor Envio e modo de loja externa](docs/loja.md). Aplique a migration `20261106020000_shop` com `npm run db:deploy` e configure **Loja** no admin. CPF/CNPJ, telefone, CEP e valores em reais usam máscaras compartilhadas em `packages/shared/forms.js`.
 

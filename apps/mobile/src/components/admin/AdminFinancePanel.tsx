@@ -46,7 +46,7 @@ export function AdminPayoutAlert({
   const { member } = useSession();
   const owner = member?.role === "OWNER";
   const { data } = useAdminReport(loadWithdrawals, alertFilters, refreshKey);
-  if (!data || !(owner ? data.pendingCount : data.availableToRequestCents)) return null;
+  if (!data || !(owner ? data.pendingCount : !data.directClubReceipts && data.availableToRequestCents)) return null;
   return (
     <AdminNotice tone={owner ? "warning" : "neutral"}>
       <View style={{ gap: 9 }}>
@@ -57,7 +57,7 @@ export function AdminPayoutAlert({
               ? `${money(data.availableToRequestCents)} de saldo para o próximo dia de saque.`
               : `${money(data.availableToRequestCents)} disponíveis para solicitar saque.`}
         </Text>
-        <AdminButton label={owner ? "Ver pedidos de saque" : "Abrir saques"} onPress={onOpen} />
+        <AdminButton label={owner ? "Ver pedidos de saque" : "Abrir repasses"} onPress={onOpen} />
       </View>
     </AdminNotice>
   );
@@ -73,7 +73,8 @@ const channelIds = Object.keys(channels) as SaleChannel[];
 const counterMethod: Partial<Record<SaleChannel, string>> = {
   COUNTER_CASH: "CASH", COUNTER_CARD: "CARD", COUNTER_PIX: "PIX", TERMINAL_CARD: "PAGBANK", TERMINAL_PIX: "PIX",
 };
-const formatRule = (rule: CommissionRule) => rule.mode === "PERCENT" ? percent(rule.value) + "%" : money(rule.value) + (rule.mode === "PER_TICKET" ? " / ingresso" : " / pagamento");
+const formatRule = (rule: CommissionRule) => rule.mode === "PERCENT" ? percent(rule.value) + "%" : money(rule.value) + (rule.mode === "PER_TICKET" ? " / ingresso" : " / venda");
+const pixReceipts = new Set<SaleChannel>(["ONLINE", "COUNTER_PIX", "TERMINAL_PIX"]);
 function bps(value: string) {
   if (!/^\d{1,3}([,.]\d{1,2})?$/.test(value))
     throw new Error("Informe um percentual entre 0 e 100, com até duas casas.");
@@ -84,15 +85,17 @@ function bps(value: string) {
 }
 export function AdminFinancePanel({
   refreshKey,
+  openSettings,
   onOpenWithdrawals,
 }: {
   refreshKey: number;
+  openSettings: boolean;
   onOpenWithdrawals: () => void;
 }) {
   const { token, member } = useSession(),
     { colors } = useTheme(),
     [revision, setRevision] = useState(0),
-    [tab, setTab] = useState("Resumo"),
+    [tab, setTab] = useState(openSettings ? "Configurações" : "Resumo"),
     [config, setConfig] = useState<FinancialSettings | null>(null),
     [adopt, setAdopt] = useState(false),
     [oldOrder, setOldOrder] = useState<(Pick<FinancialSummary["legacyCounterSales"][number], "id" | "metodoBalcao" | "valorTotalCentavos"> & { source: "manual" | "counter" }) | null>(null),
@@ -111,6 +114,7 @@ export function AdminFinancePanel({
     setConfig(await financeApi.settings(token!));
   };
   const totals = summary.data;
+  const direct = totals?.directClubReceipts === true;
   const oldOrders = [
     ...(totals?.legacyCounterSales ?? []).map(order => ({ ...order, source: "counter" as const, reference: order.id })),
     ...(totals?.legacyManualSales ?? []).map(sale => ({ id: sale.id, reference: sale.reference, source: "manual" as const,
@@ -138,13 +142,14 @@ export function AdminFinancePanel({
           <FinanceSettingsForm
             key={config.version}
             settings={config}
+            direct={direct}
             onSaved={reload}
           />
         ) : config ? (
           <ReportMetrics items={[
-            ...channelIds.map(id => ({ label: channels[id], value: formatRule(config.channelRules[id]), hint: config.channelRules[id].recipient === "CLUB" ? "Clube recebe a venda" : "Empresa recebe a venda" })),
+            ...channelIds.map(id => ({ label: channels[id], value: formatRule(config.channelRules[id]), hint: direct && pixReceipts.has(id) ? "Pix do PagBank recebido pelo clube" : config.channelRules[id].recipient === "CLUB" ? "Clube recebe a venda" : "Empresa recebe a venda" })),
             { label: "Tarifa prevista por cobrança", value: `${percent(config.gatewayBps)}% + ${money(config.gatewayFixedCents)}` },
-            { label: "Dias para solicitar saque", value: config.withdrawalWeekdays?.length === days.length ? "Todos os dias" : "Dias definidos pela empresa", hint: days.filter((_, day) => config.withdrawalWeekdays?.includes(day)).join(", ") || undefined },
+            ...(!direct ? [{ label: "Dias para solicitar saque", value: config.withdrawalWeekdays?.length === days.length ? "Todos os dias" : "Dias definidos pela empresa", hint: days.filter((_, day) => config.withdrawalWeekdays?.includes(day)).join(", ") || undefined }] : []),
           ]} />
         ) : (
           <Text style={{ color: colors.muted }}>
@@ -156,9 +161,9 @@ export function AdminFinancePanel({
           <ReportMetrics
             items={[
               {
-                label: "Saldo do acerto com o clube",
-                value: totals ? money(totals.outstandingCents) : "—",
-                hint: totals
+                label: direct ? "A repassar à empresa" : "Saldo do acerto com o clube",
+                value: totals ? money(direct ? totals.companyDueCents : totals.outstandingCents) : "—",
+                hint: direct ? "Saldo que o clube precisa transferir à empresa" : totals
                   ? `${money(totals.availableCents)} liberados para envio`
                   : "Recebimentos menos repasses já registrados",
               },
@@ -170,7 +175,7 @@ export function AdminFinancePanel({
               {
                 label: "Comissão nas vendas recebidas pelo clube",
                 value: totals ? money(totals.commissionOnClubReceiptsCents) : "—",
-                hint: "Total de comissões descontadas do saldo do time",
+                hint: "Comissões geradas pelas vendas que o clube recebeu diretamente",
               },
               {
                 label: "Taxas do gateway",
@@ -180,13 +185,13 @@ export function AdminFinancePanel({
                   : "Tarifas conciliadas ou informadas na conferência",
               },
               {
-                label: "Já enviado ao time",
-                value: totals ? money(totals.totalSentCents) : "—",
+                label: direct ? "Já repassado à empresa" : "Já enviado ao time",
+                value: totals ? money(direct ? totals.totalPaidToCompanyCents : totals.totalSentCents) : "—",
                 hint: "Somente repasses manuais confirmados",
               },
             ]}
           />
-          {totals && totals.outstandingCents < 0 && (
+          {!direct && totals && totals.outstandingCents < 0 && (
             <AdminNotice tone="warning">
               Saldo devedor do time de {money(-totals.outstandingCents)}.
               Os próximos créditos compensam esse valor antes de liberar novos saques.
@@ -215,12 +220,11 @@ export function AdminFinancePanel({
           {tab === "Resumo" ? (
             <Panel style={{ gap: 12 }}>
               <AdminNotice>
-                Pedidos de saque, pagamentos realizados e comprovantes ficam na aba
-                Saques.
+                {direct ? "Confira as vendas recebidas pelo clube e os pagamentos da comissão em Repasses." : "Pedidos de saque, pagamentos realizados e comprovantes ficam em Repasses."}
               </AdminNotice>
               <AdminButton
                 primary
-                label="Abrir saques"
+                label="Abrir repasses"
                 onPress={onOpenWithdrawals}
               />
             </Panel>
@@ -288,9 +292,11 @@ export function AdminFinancePanel({
 }
 function FinanceSettingsForm({
   settings,
+  direct,
   onSaved,
 }: {
   settings: FinancialSettings;
+  direct: boolean;
   onSaved: () => Promise<unknown>;
 }) {
   const { token } = useSession(),
@@ -314,7 +320,7 @@ function FinanceSettingsForm({
   return (
     <Panel style={{ gap: 22 }}>
       <AdminSection
-        title="Comissão por pagamento de ingressos"
+        title="Comissão por venda de ingressos"
         description="Escolha o canal, ajuste a comissão e salve. A regra vale a partir da próxima reserva."
       >
         <AdminField
@@ -325,14 +331,16 @@ function FinanceSettingsForm({
         <AdminSelect label="Canal e meio de pagamento" value={channel} onChange={id => setChannel(id as SaleChannel)}
           options={channelIds.map(id => ({ value: id, label: channels[id] }))} />
         <AdminSelect label="Tipo de comissão" value={selected.mode}
-          options={[{ value: "PERCENT", label: "Percentual" }, { value: "PER_TICKET", label: "Valor fixo por ingresso" }, { value: "FIXED", label: "Valor fixo por pagamento" }]}
+          options={[{ value: "PERCENT", label: "Percentual por venda" }, { value: "FIXED", label: "Valor fixo por venda" }, { value: "PER_TICKET", label: "Valor fixo por ingresso" }]}
           onChange={mode => { if (mode !== selected.mode) editRule({ mode: mode as CommissionRule["mode"], input: "0" }); }} />
         <AdminField label="Comissão da empresa" prefix={selected.mode === "PERCENT" ? "%" : "R$"} numeric
-          hint={selected.mode === "PER_TICKET" ? "Multiplicada pela quantidade de ingressos do pedido." : selected.mode === "FIXED" ? "Aplicada uma vez por pagamento." : undefined}
+          hint={selected.mode === "PER_TICKET" ? "Multiplicada pela quantidade de ingressos do pedido." : selected.mode === "FIXED" ? "Exemplo: R$ 0,50 por pedido, mesmo com vários ingressos." : "Exemplo: informe 10 para cobrar 10%."}
           value={selected.input} onChange={input => editRule({ input })} />
-        <AdminSelect label="Quem recebe o pagamento?" value={selected.recipient}
+        {direct && pixReceipts.has(channel) && <AdminNotice>O Pix do PagBank neste canal é recebido na conta do clube.</AdminNotice>}
+        {(!direct || !pixReceipts.has(channel) || channel === "ONLINE") && <AdminSelect
+          label={direct && channel === "ONLINE" ? "Recebedor nos demais pagamentos" : "Quem recebe o pagamento?"} value={selected.recipient}
           options={[{ value: "COMPANY", label: "Empresa" }, { value: "CLUB", label: "Clube" }]}
-          onChange={recipient => editRule({ recipient: recipient as CommissionRule["recipient"] })} />
+          onChange={recipient => editRule({ recipient: recipient as CommissionRule["recipient"] })} />}
         <AdminSelect
           label="Base da comissão"
           value={base}
@@ -379,6 +387,7 @@ function FinanceSettingsForm({
           efetivamente paga.
         </AdminNotice>
       </AdminSection>
+      {!direct && <>
       <AdminSection title="Repasse manual ao time">
         <AdminField
           label="Favorecido do time"
@@ -413,6 +422,7 @@ function FinanceSettingsForm({
         </AdminFormGrid>
         {withdrawalWeekdays.length === 0 && <AdminNotice tone="warning">Selecione pelo menos um dia de saque.</AdminNotice>}
       </AdminSection>
+      </>}
       {!!error && <AdminNotice tone="error">{error}</AdminNotice>}
       <AdminButton
         primary
@@ -494,7 +504,7 @@ export function PayoutHistory({
   return (
     <View style={{ gap: 14 }}>
       <Text style={{ color: colors.text, fontWeight: "600" }}>
-        Histórico de envios
+        Histórico de repasses
       </Text>
       {!!error && <AdminNotice tone="error">{error}</AdminNotice>}
       {desktop ? (
@@ -520,6 +530,9 @@ export function PayoutHistory({
                 {money(row.amountCents)}
               </Text>,
               <View>
+                <Text style={{ color: colors.muted, fontSize: 11 }}>
+                  {row.direction === "TO_COMPANY" ? "Do clube para a empresa" : "Da empresa para o clube"}
+                </Text>
                 <Text style={{ color: colors.text, fontSize: 12 }}>
                   {row.recipient}
                 </Text>
@@ -551,7 +564,7 @@ export function PayoutHistory({
           {(data?.items || []).map((row) => (
             <Panel key={row.id} style={{ gap: 10 }}>
               <AdminBadge
-                label={row.voidedAt ? "Registro anulado" : "Enviado"}
+                label={row.voidedAt ? "Registro anulado" : row.direction === "TO_COMPANY" ? "Recebido pela empresa" : "Enviado ao clube"}
                 tone={row.voidedAt ? "danger" : "success"}
               />
               <Text style={{ color: colors.text, fontWeight: "600" }}>
@@ -569,14 +582,14 @@ export function PayoutHistory({
             </Panel>
           ))}
           {!loading && !data?.items.length && (
-            <AdminNotice>Nenhum envio registrado.</AdminNotice>
+            <AdminNotice>Nenhum repasse registrado.</AdminNotice>
           )}
         </View>
       )}
       {proof && (
         <Sheet
           visible
-          title="Comprovantes do envio"
+          title="Comprovantes do repasse"
           onClose={() => setProof(null)}
         >
           <Text style={{ color: colors.text }}>
@@ -608,9 +621,7 @@ export function PayoutHistory({
           onClose={busy ? () => {} : () => setVoided(null)}
         >
           <AdminNotice tone="warning">
-            Esta correção devolve {money(voided.amountCents)} ao saldo pendente.
-            Não desfaz uma transferência bancária. Use somente se este registro
-            foi lançado por engano; o histórico será preservado.
+            Esta ação anula o lançamento de {money(voided.amountCents)} no painel e recalcula o saldo. Use se o repasse foi registrado por engano.
           </AdminNotice>
           <AdminField
             label="Explique o erro do lançamento"

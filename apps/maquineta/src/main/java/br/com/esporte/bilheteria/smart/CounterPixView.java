@@ -12,7 +12,7 @@ import java.util.*;
 import java.util.concurrent.Executor;
 import org.json.JSONObject;
 
-final class SicrediPixView {
+final class CounterPixView {
     interface Listener { void closed(String status); void loginRequired(); }
     private final CounterApi api;
     private final String key;
@@ -25,12 +25,12 @@ final class SicrediPixView {
     private boolean visible;
     private String shown = "";
     private final Runnable expire = this::expired;
-    SicrediPixView(CounterApi api, String key, TextView status, ImageView qr, Executor executor, Listener listener) {
+    CounterPixView(CounterApi api, String key, TextView status, ImageView qr, Executor executor, Listener listener) {
         this.api = api; this.key = key; this.status = status; this.qr = qr; this.executor = executor; this.listener = listener;
     }
     void start() {
         if (visible) return;
-        visible = true; status.setText("Consultando Pix Sicredi…"); poll();
+        visible = true; status.setText("Consultando Pix…"); poll();
     }
     void stop() {
         visible = false; generation++;
@@ -52,7 +52,8 @@ final class SicrediPixView {
                     return;
                 }
                 JSONObject intent = api.pix(key);
-                String payload = "sicredi".equals(intent.optString("provider")) && "PENDING".equals(intent.optString("state"))
+                String provider = intent.optString("provider");
+                String payload = ("sicredi".equals(provider) || "pagbank".equals(provider)) && "PENDING".equals(intent.optString("state"))
                     && !intent.isNull("pixPayload") ? intent.getString("pixPayload") : "";
                 long remaining = payload.isEmpty() ? 0 : timestamp(intent.getString("expiresAt")) - timestamp(intent.getString("serverTime"));
                 Bitmap bitmap = payload.isEmpty() || payload.equals(displayed) || remaining <= 0 ? null : draw(payload);
@@ -62,7 +63,7 @@ final class SicrediPixView {
                     handler.removeCallbacks(expire);
                     if (payload.isEmpty() || ttl <= 0 || (bitmap == null && !payload.equals(shown))) {
                         hideCode();
-                        status.setText(intent.isNull("failureCode") ? "Aguardando o Sicredi…" : "Pix indisponível. Aguardando atualização.");
+                        status.setText(intent.isNull("failureCode") ? "Aguardando a confirmação do Pix…" : "Pix indisponível. Aguardando atualização.");
                     } else {
                         if (bitmap != null) qr.setImageBitmap(bitmap);
                         shown = payload; qr.setVisibility(View.VISIBLE); status.setText("Escaneie com o app do banco.");

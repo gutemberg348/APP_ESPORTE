@@ -12,6 +12,7 @@ import { NewsCover } from '../NewsCover';
 import { Sheet } from '../Sheet';
 import { Text } from '../Typography';
 import { AdminButton, AdminField, AdminNotice, AdminSection } from './AdminControls';
+import { NewsContentEditor, useNewsContent } from './NewsContentEditor';
 
 const blank: NewsFields = { title: '', summary: '', body: '', imageUrl: null, videoUrl: null };
 const summaryFromBody = (body: string) => {
@@ -29,44 +30,50 @@ function NewsEditor({ original, token, onClose, onSaved }: {
 }) {
   const { colors } = useTheme();
   const [form, setForm] = useState<NewsFields>(original || blank);
+  const editor = useNewsContent(original?.contentBlocks ?? [], original?.body ?? '');
   const [extra, setExtra] = useState(Boolean(original?.videoUrl));
   const [error, setError] = useState('');
-  const [working, setWorking] = useState<'upload' | 'publish' | 'draft' | null>(null);
+  const [working, setWorking] = useState<'cover' | 'article' | 'publish' | 'draft' | number | null>(null);
   const lock = useRef(false);
   const change = <K extends keyof NewsFields,>(key: K, value: NewsFields[K]) => setForm(current => ({ ...current, [key]: value }));
-  const summary = form.summary.trim() || summaryFromBody(form.body);
+  const summary = form.summary.trim() || summaryFromBody(editor.body);
 
-  async function upload() {
+  async function upload(target: 'cover' | 'article' | number) {
     if (lock.current) return;
-    lock.current = true; setWorking('upload'); setError('');
+    lock.current = true; setWorking(target); setError('');
     try {
       const file = await pickUploadFile({ types: SHOP_IMAGE_MIME_TYPES, maxBytes: SHOP_IMAGE_MAX_BYTES, tooLarge: 'Selecione uma foto de até 5 MB.', unsupported: 'Selecione uma foto JPG, PNG ou WebP.' });
       if (!file) return;
       const result = await shopAdminApi.uploadImage(token, { mimeType: file.mimeType, base64: file.base64 });
-      change('imageUrl', result.url);
+      if (target === 'cover') change('imageUrl', result.url);
+      else if (target === 'article') editor.append({ type: 'image', url: result.url, caption: '' });
+      else editor.setBlocks(blocks => blocks.map(block => block.id === target && block.content.type === 'image'
+        ? { ...block, content: { ...block.content, url: result.url } } : block));
     } catch (err) { setError(messageOf(err)); }
     finally { lock.current = false; setWorking(null); }
   }
 
   async function save(published: boolean) {
     if (lock.current) return;
-    const { title, body, imageUrl, videoUrl } = form;
-    if (title.trim().length < 3 || body.trim().length < 10 || summary.length < 5) {
+    const { title, imageUrl, videoUrl } = form;
+    const { body, cleaned } = editor;
+    if (title.trim().length < 3 || body.length < 10 || !cleaned.some(block => block.type === 'paragraph') || summary.length < 5) {
       setError('Preencha o título e o texto da notícia. Se editar o resumo, use pelo menos cinco caracteres.'); return;
     }
+    if (body.length > 15000) { setError('Reduza o texto da matéria para até 15.000 caracteres.'); return; }
     if (published && !imageUrl?.trim() && !videoUrl?.trim()) {
       setError('Adicione uma foto ou um vídeo de capa para publicar.'); return;
     }
     lock.current = true; setWorking(published ? 'publish' : 'draft'); setError('');
     try {
-      await newsApi.save(token, { title, summary, body, imageUrl: imageUrl?.trim() || null, videoUrl: videoUrl?.trim() || null, published }, original);
+      await newsApi.save(token, { title, summary, body, contentBlocks: cleaned, imageUrl: imageUrl?.trim() || null, videoUrl: videoUrl?.trim() || null, published }, original);
       onSaved(published);
     } catch (err) { setError(messageOf(err)); }
     finally { lock.current = false; setWorking(null); }
   }
 
   return <Sheet visible editor title={original ? 'Editar notícia' : 'Nova notícia'}
-    description="Adicione uma capa, um título e escreva a matéria." onClose={onClose} closeDisabled={!!working}
+    onClose={onClose} closeDisabled={!!working}
     footer={<>
       {!!error && <AdminNotice tone="error">{error}</AdminNotice>}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 9 }}>
@@ -84,11 +91,12 @@ function NewsEditor({ original, token, onClose, onSaved }: {
         <Text style={{ color: colors.text, fontWeight: '700' }}>Capa da notícia</Text>
         <Text style={{ color: colors.muted, fontSize: 12, lineHeight: 18 }}>Prefira uma foto vertical para o feed.</Text>
       </View>
-      <AdminButton label={form.imageUrl ? 'Trocar foto' : 'Enviar foto'} size="small" onPress={() => void upload()}
-        loading={working === 'upload'} disabled={!!working} />
+      <AdminButton label={form.imageUrl ? 'Trocar capa' : 'Enviar foto de capa'} size="small" onPress={() => void upload('cover')}
+        loading={working === 'cover'} disabled={!!working} />
     </View>
     <AdminField label="Título" required value={form.title} onChange={value => change('title', value)} placeholder="Escreva a manchete" maxLength={100} editable={!working} />
-    <AdminField label="Texto da notícia" required value={form.body} onChange={value => change('body', value)} placeholder="Escreva a matéria aqui" maxLength={15000} multiline editable={!working} />
+    <NewsContentEditor editor={editor} onImage={() => void upload('article')} onReplaceImage={id => void upload(id)}
+      disabled={!!working} uploadingImage={working === 'article'} />
     <AdminButton label={extra ? 'Recolher resumo e links de mídia' : 'Editar resumo ou usar link de mídia'} icon={ChevronDown}
       onPress={() => setExtra(value => !value)} disabled={!!working} />
     {extra && <>

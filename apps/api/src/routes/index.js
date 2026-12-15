@@ -3,6 +3,7 @@ import { invitationController } from '../controllers/invitation.controller.js';
 import { gateV1Controller } from '../controllers/gate-v1.controller.js';
 import { shopImageController } from '../controllers/shop-image.controller.js';
 import { settingsController } from '../controllers/settings.controller.js';
+import { pagBankController } from '../controllers/pagbank.controller.js';
 import { newsController } from '../controllers/news.controller.js';
 import { authController } from '../controllers/auth.controller.js';
 import { privacyPolicy } from '../controllers/privacy.controller.js';
@@ -93,6 +94,12 @@ export const routes = [
   { method: 'POST', path: '/v1/ingresso-v1/portaria/liberar', handler: gateV1Controller.admit, private: true, gate: true },
   { method: 'GET', path: '/v1/club/channels', handler: settingsController.channels },
   { method: 'GET', path: '/v1/admin/settings', handler: settingsController.settings, private: true, admin: true },
+  { method: 'GET', path: '/v1/admin/pagbank', handler: pagBankController.status, private: true, admin: true },
+  { method: 'PUT', path: '/v1/admin/pagbank', handler: pagBankController.save, private: true, admin: true, bodyLimit: 16000 },
+  { method: 'POST', path: '/v1/admin/pagbank/reveal', handler: pagBankController.reveal, private: true, admin: true, adminRole: 'OWNER', body: false },
+  { method: 'POST', path: '/v1/admin/pagbank/connect', handler: pagBankController.start, private: true, admin: true, body: false },
+  { method: 'GET', path: '/v1/payments/pagbank/connect/callback', handler: pagBankController.callback, binary: true, authLimit: true },
+  { method: 'POST', path: '/v1/payments/webhooks/pagbank/:id', handler: pagBankController.webhook, bodyLimit: 128 * 1024 },
   { method: 'PUT', path: '/v1/admin/settings', handler: settingsController.saveSettings, private: true, admin: true },
   { method: 'GET', path: '/v1/admin/rewards', handler: settingsController.rewards, private: true, admin: true },
   { method: 'POST', path: '/v1/admin/rewards', handler: settingsController.createReward, private: true, admin: true },
@@ -130,6 +137,7 @@ export const routes = [
   { method:'GET',path:'/v1/admin/finance/refund-costs',handler:financeController.refundCosts,private:true,admin:true },
   { method:'GET',path:'/v1/admin/finance/payouts',handler:financeController.payouts,private:true,admin:true },
   { method:'POST',path:'/v1/admin/finance/payouts',handler:financeController.payout,private:true,admin:true,adminRole:'OWNER' },
+  { method:'POST',path:'/v1/admin/finance/company-transfers',handler:financeController.recordCompanyTransfer,private:true,admin:true,adminRole:'OWNER' },
   { method:'POST',path:'/v1/admin/finance/payouts/void',handler:financeController.voidPayout,private:true,admin:true,adminRole:'OWNER' },
   { method:'POST',path:'/v1/admin/finance/legacy',handler:financeController.legacy,private:true,admin:true,adminRole:'OWNER' },
   { method:'POST',path:'/v1/admin/finance/legacy/counter',handler:financeController.adoptCounter,private:true,admin:true,adminRole:'OWNER' },

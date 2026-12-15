@@ -224,8 +224,7 @@ export function PartnerForm({
         />
         <AdminNotice>
           Vendas com cashback exigem confirmação do split pelo provedor.
-          A API Pix Sicredi de recebimento não executa esse split; pagamentos
-          de parceiros permanecem bloqueados nesse modo.
+          Os pagamentos de parceiros dependem de uma configuração específica de divisão.
         </AdminNotice>
       </AdminSection>
       {!!error && <AdminNotice tone="error">{error}</AdminNotice>}

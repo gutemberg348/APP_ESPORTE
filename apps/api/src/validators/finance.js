@@ -42,6 +42,7 @@ export const payoutSchema = z
     requestKey: z.string().min(16).max(80),
   })
   .strict();
+export const companyTransferSchema = payoutSchema.omit({ recipient: true });
 export const voidPayoutSchema = z
   .object({
     id: z.uuid(),

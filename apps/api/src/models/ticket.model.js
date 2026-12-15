@@ -74,7 +74,7 @@ export const ticketModel = {
       return toTicket(updated);
     });
   },
-  paymentInstructions: () => env.PAYMENT_MODE === 'sicredi'
-    ? 'Gere o Pix e pague pelo app do seu banco dentro do prazo. O ingresso será emitido após a confirmação do Sicredi.'
+  paymentInstructions: (pixEnabled = env.PAYMENT_MODE === 'sicredi') => pixEnabled
+    ? 'Gere o Pix e pague pelo app do seu banco dentro do prazo. O ingresso será emitido após a confirmação do pagamento.'
     : env.TICKET_PAYMENT_INSTRUCTIONS,
 };

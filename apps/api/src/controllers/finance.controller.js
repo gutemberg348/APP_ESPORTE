@@ -35,6 +35,10 @@ export const financeController = {
     status: 201,
     data: await financeService.payout(user.id, schema.payoutSchema.parse(body)),
   }),
+  recordCompanyTransfer: async ({ user, body }) => ({
+    status: 201,
+    data: await financeService.recordCompanyTransfer(user.id, schema.companyTransferSchema.parse(body)),
+  }),
   voidPayout: async ({ user, body }) => ({
     data: await financeService.voidPayout(
       user.id,

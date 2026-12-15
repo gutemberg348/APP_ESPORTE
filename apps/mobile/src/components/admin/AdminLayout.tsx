@@ -8,6 +8,7 @@ import { useTheme } from '../../theme/ThemeProvider';
 import { useSession } from '../../providers/SessionProvider';
 import { club } from '../../config/club';
 import { AdminButton } from './AdminControls';
+import { AdminModalBackdrop } from './AdminModalBackdrop';
 export { AdminButton as AdminAction } from './AdminControls';
 
 export const adminSections = [
@@ -17,7 +18,7 @@ export const adminSections = [
   { name: 'Relatórios', icon: ChartNoAxesColumn, group: 'Operação', description: 'Vendas pelo app, receita confirmada e disponibilidade por setor.' },
   { name: 'Loja', icon: ShoppingBag, group: 'Operação', description: 'Produtos, pedidos, estoque e opções de entrega.' },
   { name: 'Pagamentos', icon: BadgeCheck, group: 'Operação', description: 'Pix, conciliação e devoluções.' },
-  { name: 'Saques', icon: BadgeCheck, group: 'Operação', description: 'Pedidos de saque, envios realizados e comprovantes do time.' },
+  { name: 'Repasses', icon: BadgeCheck, group: 'Operação', description: 'Divisão das vendas de ingressos, acerto e comprovantes.' },
   { name: 'Financeiro', icon: BadgeCheck, group: 'Operação', description: 'Comissão da empresa, taxas e conciliação dos recebimentos.' },
   { name: 'Torcedores', icon: Users, group: 'Gestão', description: 'Contas e associações da sua torcida.' },
   { name: 'Planos', icon: BadgeCheck, group: 'Gestão', description: 'Mensalidades e benefícios de cada plano.' },
@@ -62,7 +63,7 @@ export function AdminLayout({ children, active, onSelect, onCreateMatch, onIssue
     <View style={{ flex: 1, minWidth: 0 }}><View style={{ minHeight: 62, paddingHorizontal: desktop ? 24 : 12, flexDirection: 'row', alignItems: 'center', gap: 12, borderBottomWidth: 1, borderColor: colors.border, backgroundColor: colors.surface }}><AdminButton label={desktop ? collapsed ? 'Expandir menu lateral' : 'Recolher menu lateral' : 'Abrir menu'} icon={desktop ? collapsed ? PanelLeftOpen : PanelLeftClose : Menu} iconOnly variant="ghost" onPress={() => desktop ? setCollapsed(!collapsed) : setDrawer(true)} /><View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10 }}>{desktop && <><Text style={{ color: colors.subtle, fontSize: 12 }}>Administração</Text><ChevronRight size={13} color={colors.subtle} /></>}<Text numberOfLines={1} style={{ color: colors.text, fontSize: 12, fontWeight: '500', flexShrink: 1 }}>{active}</Text></View><AdminButton label="Atualizar dados" icon={RefreshCw} iconOnly variant="ghost" loading={refreshing} disabled={busy} onPress={onRefresh} /><AdminButton label={isDark ? 'Usar tema claro' : 'Usar tema escuro'} icon={isDark ? Sun : Moon} iconOnly variant="ghost" onPress={toggle} /></View>
       <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />} contentContainerStyle={{ width: '100%', maxWidth: 1500, alignSelf: 'center', paddingHorizontal: desktop ? 32 : 16, paddingTop: desktop ? 30 : 22, paddingBottom: Math.max(insets.bottom, 32), gap: 24 }}><View style={{ flexDirection: desktop ? 'row' : 'column', justifyContent: 'space-between', alignItems: desktop ? 'center' : undefined, gap: 16 }}><View style={{ flex: desktop ? 1 : undefined, gap: 4 }}><Text heading accessibilityRole="header" style={{ color: colors.text, fontSize: desktop ? 27 : 24, lineHeight: 36, fontWeight: '600', letterSpacing: -0.8 }}>{active}</Text><Text style={{ color: colors.muted, fontSize: 13, lineHeight: 21 }}>{current.description}</Text></View>{action && <View style={{ alignSelf: desktop ? 'center' : 'flex-start' }}>{action}</View>}</View>{children}</ScrollView>
     </View>
-    {!desktop && <Modal visible={drawer} transparent animationType="fade" onRequestClose={() => setDrawer(false)}><View style={{ flex: 1, flexDirection: 'row' }}><Pressable accessibilityLabel="Fechar menu" onPress={() => setDrawer(false)} style={{ position: 'absolute', inset: 0, backgroundColor: '#00000050' }} /><View accessibilityViewIsModal style={{ width: Math.min(290, width - 40), height: '100%', borderRightWidth: 1, borderColor: colors.border }}>{sidebar(false)}</View></View></Modal>}
+    {!desktop && <Modal visible={drawer} transparent hardwareAccelerated animationType="none" presentationStyle="overFullScreen" onRequestClose={() => setDrawer(false)}><View style={{ flex: 1, flexDirection: 'row' }}><AdminModalBackdrop onDismiss={() => setDrawer(false)} /><View accessibilityViewIsModal style={{ width: Math.min(290, width - 40), height: '100%', borderRightWidth: 1, borderColor: colors.border }}>{sidebar(false)}</View></View></Modal>}
   </View>;
 }
 function NavItem({ label, icon: Icon, onPress, active = false, compact = false, disabled = false }: { disabled?: boolean; label: string; icon: typeof Menu; onPress: () => void; active?: boolean; compact?: boolean }) {

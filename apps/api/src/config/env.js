@@ -27,8 +27,11 @@ const schema = z.object({
   APPLE_SIGN_IN_KEY_ID: z.string().default(''),
   APPLE_SIGN_IN_PRIVATE_KEY_BASE64: z.string().default(''),
   APPLE_REFRESH_TOKEN_SECRET: z.string().default(''),
-  PAYMENT_MODE: z.enum(['disabled', 'demo', 'sicredi']).default('disabled'),
+  PAYMENT_MODE: z.enum(['disabled', 'demo', 'sicredi', 'pagbank']).default('disabled'),
   PAGBANK_TERMINAL_TOKEN: z.union([z.literal(''), z.string().regex(/^[A-Za-z0-9_-]{32,128}$/)]).default(''),
+  PAGBANK_ENV: z.enum(['sandbox', 'production']).default('sandbox'),
+  PAGBANK_DATA_SECRET: z.union([z.literal(''), z.string().regex(/^[a-fA-F0-9]{64}$/)]).default(''),
+  PAGBANK_PUBLIC_API_ORIGIN: z.string().default('https://api.esportedepatos.com.br'),
   SICREDI_PIX_ENV: z.enum(['sandbox', 'production']).default('sandbox'),
   SICREDI_PIX_API_URL: z.string().default(''),
   SICREDI_PIX_AUTH_URL: z.string().default(''),
@@ -78,8 +81,15 @@ export function parseEnv(input) {
   if (result.NODE_ENV === 'production' && result.PAYMENT_MODE === 'demo') {
     throw new Error('O simulador de pagamentos não pode ser habilitado em produção.');
   }
-  if (result.PAYMENT_MODE === 'sicredi') {
-    for (const name of ['SICREDI_PIX_CLIENT_ID', 'SICREDI_PIX_CLIENT_SECRET', 'SICREDI_PIX_RECEIVING_KEY', 'SICREDI_PIX_CERT_PATH', 'SICREDI_PIX_KEY_PATH']) if (!result[name].trim()) throw new Error(`Configure ${name} para habilitar o Pix Sicredi.`);
+  if (result.PAYMENT_MODE === 'pagbank' && !result.PAGBANK_DATA_SECRET) throw new Error('Gere PAGBANK_DATA_SECRET com 32 bytes aleatórios em hexadecimal para ativar o PagBank.');
+  if (result.PAGBANK_DATA_SECRET) {
+    const origin = new URL(result.PAGBANK_PUBLIC_API_ORIGIN);
+    if (origin.protocol !== 'https:' || origin.username || origin.password || origin.pathname !== '/' || origin.search || origin.hash) throw new Error('PAGBANK_PUBLIC_API_ORIGIN precisa ser a origem pública HTTPS da API.');
+    if ([result.JWT_SECRET, result.CARD_TOKEN_SECRET, result.TICKET_QR_SECRET, result.MAIL_DATA_SECRET, result.PAGBANK_TERMINAL_TOKEN].includes(result.PAGBANK_DATA_SECRET)) throw new Error('PAGBANK_DATA_SECRET deve ser exclusivo do PagBank.');
+  }
+  const sicrediKeys = ['SICREDI_PIX_CLIENT_ID', 'SICREDI_PIX_CLIENT_SECRET', 'SICREDI_PIX_RECEIVING_KEY', 'SICREDI_PIX_CERT_PATH', 'SICREDI_PIX_KEY_PATH'];
+  if (result.PAYMENT_MODE === 'sicredi' || (result.PAYMENT_MODE === 'pagbank' && result.SICREDI_PIX_WEBHOOK_TOKEN && sicrediKeys.every(name => result[name].trim()))) {
+    for (const name of sicrediKeys) if (!result[name].trim()) throw new Error(`Configure ${name} para habilitar o Pix Sicredi.`);
     if (!/^[A-Za-z0-9_-]{32,128}$/.test(result.SICREDI_PIX_WEBHOOK_TOKEN)) throw new Error('Configure SICREDI_PIX_WEBHOOK_TOKEN aleatório (32–128 caracteres alfanuméricos, _ ou -).');
     if ([result.JWT_SECRET, result.TICKET_QR_SECRET, result.CARD_TOKEN_SECRET, result.SICREDI_PIX_CLIENT_SECRET].includes(result.SICREDI_PIX_WEBHOOK_TOKEN)) throw new Error('O token do webhook Sicredi deve ser exclusivo.');
     if (result.SICREDI_PIX_ENV === 'production') {

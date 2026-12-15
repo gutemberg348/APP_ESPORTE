@@ -1,20 +1,26 @@
 export type Tab = 'home' | 'news' | 'card' | 'shop' | 'fanzone' | 'benefits' | 'profile';
 
+export type NewsContentBlock =
+  | { type: 'paragraph' | 'heading'; text: string }
+  | { type: 'image'; url: string; caption: string };
+
 export interface NewsFields {
   title: string;
   summary: string;
   body: string;
   imageUrl: string | null;
   videoUrl: string | null;
+  contentBlocks?: NewsContentBlock[];
 }
 
-export interface NewsPreview extends Omit<NewsFields, 'body'> {
+export interface NewsPreview extends Omit<NewsFields, 'body' | 'contentBlocks'> {
   id: string;
   publishedAt: string;
 }
 
 export interface NewsArticle extends NewsPreview {
   body: string;
+  contentBlocks?: NewsContentBlock[];
 }
 
 export interface AdminNewsArticle extends NewsFields {
@@ -86,7 +92,7 @@ export interface Ticket {
   voidedQuantity?: number;
   remainingQuantity?: number;
   entryQr?: string | null;
-  payment?: { method: 'MANUAL' | 'FREE' | 'ASAAS' | 'SICREDI'; amountCents: number; refundedCents?: number; confirmedAt: string } | null;
+  payment?: { method: 'MANUAL' | 'FREE' | 'ASAAS' | 'SICREDI' | 'PAGBANK'; amountCents: number; refundedCents?: number; confirmedAt: string } | null;
   match: Match;
   sector: Sector;
 }
@@ -141,7 +147,7 @@ export interface CashCharge {
   expiresAt: string; createdAt: string; paidAt: string | null;
 }
 export interface PixIntent {
-  provider?: 'asaas' | 'sicredi';
+  provider?: 'asaas' | 'sicredi' | 'pagbank';
   shopOrderId?: string | null;
   counterOrderId?: string | null; membershipOrderId?: string | null;
   id: string; ticketId: string | null; chargeId: string | null; environment: 'sandbox' | 'production';

@@ -40,5 +40,5 @@ export const adminController = {
   qr: async ({ user, url }) => ({ data: await ticketEntryService.qr(user, schemas.idSchema.parse(query(url)).ticketId) }),
   audit: async ({ user, url }) => ({ data: await adminService.audit(user, paginationSchema.parse(query(url))) }),
   customerCancel: async ({ user, body }) => ({ data: await ticketService.cancel(user, schemas.idSchema.parse(body).ticketId) }),
-  instructions: async () => ({ data: ticketService.instructions() }),
+  instructions: async () => ({ data: await ticketService.instructions() }),
 };

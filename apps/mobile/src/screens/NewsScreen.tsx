@@ -5,6 +5,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useReducedMotion } from 'react-native-reanimated';
 import type { NewsArticle, NewsPreview } from '@nacional/shared/types';
 import { ClubLoading } from '../components/ClubArrival';
+import { NewsBody } from '../components/NewsBody';
 import { NewsCover } from '../components/NewsCover';
 import { Text } from '../components/Typography';
 import { Button } from '../components/ui';
@@ -83,7 +84,7 @@ function FullArticle({ preview, visible, onClose }: { preview: NewsPreview; visi
       <View style={[styles.articleCover, { backgroundColor: colors.surface }]}>
         <NewsCover item={item} play={visible && !!article} preview={false} />
       </View>
-      {article ? <Text selectable style={{ color: colors.text, fontSize: 16, lineHeight: 27 }}>{article.body}</Text>
+      {article ? <NewsBody body={article.body} blocks={article.contentBlocks} />
         : failed ? <NewsStatus message="Não foi possível abrir a notícia." retry={() => setAttempt(value => value + 1)} />
           : <Text style={{ color: colors.muted }}>Carregando notícia…</Text>}
     </ScrollView>

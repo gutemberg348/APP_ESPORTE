@@ -21,7 +21,7 @@ public final class CounterActivity extends Activity {
     private LinearLayout content;
     private TextView notice;
     private String printableKey;
-    private SicrediPixView pixView;
+    private CounterPixView pixView;
     private boolean foreground;
     private boolean busy;
     private interface Work { void run() throws Exception; }
@@ -150,7 +150,7 @@ public final class CounterActivity extends Activity {
                 String label = orderLabel(order);
                 String match = matchLabel(order.getJSONObject("partida"));
                 boolean pix = "PIX".equals(order.getString("metodoBalcao"));
-                if (order.isNull("expiraEm")) line(label + " · em processamento"); else button(label + (pix ? " · Pix Sicredi · " : " · Cartão · ") + match, () -> select(order, label, match));
+                if (order.isNull("expiraEm")) line(label + " · em processamento"); else button(label + (pix ? " · Pix · " : " · Cartão · ") + match, () -> select(order, label, match));
             }
         } catch (Exception e) { notice.setText("Falha ao carregar a operação. Consulte novamente."); }
     }
@@ -218,15 +218,34 @@ public final class CounterActivity extends Activity {
         line("Forma de pagamento");
         RadioGroup methods = new RadioGroup(this);
         RadioButton card = new RadioButton(this); card.setText("Cartão na Moderninha"); card.setId(View.generateViewId()); methods.addView(card);
-        RadioButton pix = new RadioButton(this); pix.setText("Pix Sicredi"); pix.setId(View.generateViewId());
+        boolean pagBank = "pagbank".equals(lot.optString("pixProvider"));
+        RadioButton pix = new RadioButton(this); pix.setText(pagBank ? "Pix PagBank" : "Pix Sicredi"); pix.setId(View.generateViewId());
         if (lot.optBoolean("pixAvailable", true) && lot.optInt("unitCents") > 0) methods.addView(pix);
         methods.check(card.getId()); content.addView(methods);
+        EditText buyerName = pagBank ? field("Nome do comprador", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS) : null;
+        EditText buyerEmail = pagBank ? field("E-mail do comprador", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS) : null;
+        if (pagBank) {
+            buyerName.setVisibility(View.GONE);
+            buyerEmail.setVisibility(View.GONE);
+            methods.setOnCheckedChangeListener((group, selected) -> {
+                int visibility = selected == pix.getId() ? View.VISIBLE : View.GONE;
+                buyerName.setVisibility(visibility);
+                buyerEmail.setVisibility(visibility);
+            });
+        }
         button("Reservar para cobrar", () -> {
             try {
                 String document = cpf.getText().toString().replaceAll("[^0-9]", "");
                 if (!document.matches("[0-9]{11}")) { cpf.setError("Informe os 11 dígitos do CPF."); return; }
                 JSONObject input = obj("key",UUID.randomUUID().toString(),"cpf",document,"lotId",lot.getString("id"),
                     "unitCents",lot.getInt("unitCents"),"quantity",quantity.getValue(),"method",pix.isChecked() ? "PIX" : "PAGBANK");
+                if (pagBank && pix.isChecked()) {
+                    String name = buyerName.getText().toString().trim();
+                    String email = buyerEmail.getText().toString().trim();
+                    if (name.length() < 2 || name.length() > 120) { buyerName.setError("Confira o nome do comprador."); return; }
+                    if (email.length() > 254 || !android.util.Patterns.EMAIL_ADDRESS.matcher(email).matches()) { buyerEmail.setError("Confira o e-mail do comprador."); return; }
+                    input.put("buyer", obj("name", name, "email", email));
+                }
                 if (seated) input.put("seat", obj("block",Integer.parseInt(block.getText().toString()),
                     "row",row.getText().toString().trim().toUpperCase(Locale.ROOT),"first",Integer.parseInt(first.getText().toString())));
                 work("Reservando…", () -> {
@@ -241,7 +260,7 @@ public final class CounterActivity extends Activity {
     private void reserve(JSONObject record) throws Exception {
         JSONObject order;
         try { order = api.reserve(store.readDraft(record.getJSONObject("draft"))); }
-        catch (CounterApi.Failure e) { if (e.status == 409 || e.status == 422 || "SICREDI_DISABLED".equals(e.code)) store.save(null); throw e; }
+        catch (CounterApi.Failure e) { if (e.status == 409 || e.status == 422 || "PIX_DISABLED".equals(e.code) || "SICREDI_DISABLED".equals(e.code)) store.save(null); throw e; }
         store.save(null);
         if (!"PENDENTE".equals(order.optString("statusPagamento")) || order.isNull("expiraEm")) { reload(); return; }
         ui(() -> select(order, orderLabel(order), matchLabel(order.optJSONObject("partida"))));
@@ -249,11 +268,11 @@ public final class CounterActivity extends Activity {
     private void select(JSONObject order, String label, String match) {
         page(label); line(match);
         if ("PIX".equals(order.optString("metodoBalcao"))) {
-            line("Pix Sicredi");
+            line("Pix");
             String key = order.optString("chaveBalcao");
-            ImageView qr = new ImageView(this); qr.setContentDescription("QR do Pix Sicredi"); qr.setVisibility(View.GONE);
+            ImageView qr = new ImageView(this); qr.setContentDescription("QR do Pix"); qr.setVisibility(View.GONE);
             content.addView(qr, -1, dp(240));
-            pixView = new SicrediPixView(api, key, notice, qr, worker, new SicrediPixView.Listener() {
+            pixView = new CounterPixView(api, key, notice, qr, worker, new CounterPixView.Listener() {
                 public void closed(String status) {
                     boolean paid = "PAGO".equals(status);
                     printableKey = paid ? key : null; home();

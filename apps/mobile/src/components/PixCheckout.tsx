@@ -122,7 +122,7 @@ export function PixCheckout({ ticketId, chargeId, shopOrderId, membershipOrderId
           <Text style={{ color: colors.muted, fontSize: 12, textAlign: 'center' }}>Confirmação automática após o pagamento.</Text>
         </>}
         {intent.failureCode === 'PAYMENT_PROVIDER_NOT_ACTIVE' && <Text style={{ color: colors.danger }}>Cobrança de outro provedor. Consulte o clube antes de pagar.</Text>}
-        {(intent.state === 'REVIEW' || (intent.failureCode?.startsWith('SICREDI_') && waiting)) && <Text style={{ color: colors.gold, fontSize: 13 }}>Aguarde a conferência do banco antes de pagar novamente.</Text>}
+        {(intent.state === 'REVIEW' || (/^(SICREDI|PAGBANK)_/.test(intent.failureCode || '') && waiting)) && <Text style={{ color: colors.gold, fontSize: 13 }}>Aguarde a conferência do provedor antes de pagar novamente.</Text>}
         {intent.state === 'RECEIVED' && <Text style={{ color: colors.muted, fontSize: 13 }}>{counterKey ? 'Bilhetes disponíveis na bilheteria.' : membershipOrderId ? 'Carteirinha disponível na aba Carteira.' : ticketId ? 'Ingresso disponível em Meus ingressos.' : shopOrderId ? 'Acompanhe a entrega em Meus pedidos.' : 'Consulte o cashback no extrato.'}</Text>}
         {intent.refundedCents > 0 && <Text style={{ color: colors.muted, fontSize: 13 }}>Valor estornado · {money(intent.refundedCents)}</Text>}
         <TextAction icon={details ? ChevronUp : ChevronDown} label={details ? 'Ocultar protocolo' : 'Ver protocolo'} onPress={() => setDetails(!details)} />

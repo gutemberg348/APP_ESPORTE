@@ -8,16 +8,17 @@ datasource db {
 }
 
 model NewsArticle {
-  id          String    @id @default(uuid())
-  tenantSlug  String
-  title       String
-  summary     String
-  body        String
-  imageUrl    String?
-  videoUrl    String?
-  publishedAt DateTime?
-  updatedAt   DateTime  @updatedAt
-  version     Int       @default(1)
+  id            String    @id @default(uuid())
+  tenantSlug    String
+  title         String
+  summary       String
+  body          String
+  contentBlocks Json      @default("[]")
+  imageUrl      String?
+  videoUrl      String?
+  publishedAt   DateTime?
+  updatedAt     DateTime  @updatedAt
+  version       Int       @default(1)
 
   @@index([tenantSlug, publishedAt, id])
   @@index([tenantSlug, updatedAt, id])
@@ -56,6 +57,7 @@ enum TicketPaymentMethod {
   FREE
   ASAAS
   SICREDI
+  PAGBANK
 }
 
 model User {
@@ -655,11 +657,17 @@ model TicketFinancialEntry {
   @@index([createdAt])
 }
 
+enum ClubPayoutDirection {
+  TO_CLUB
+  TO_COMPANY
+}
+
 model ClubPayout {
   id                 String             @id @default(uuid()) @db.Uuid
   actorId            String             @db.Uuid
   requestKey         String             @unique @db.VarChar(80)
   requestHash        String             @db.VarChar(64)
+  direction          ClubPayoutDirection @default(TO_CLUB)
   amountCents        Int
   balanceBeforeCents BigInt
   reference          String             @unique @db.VarChar(100)
@@ -767,6 +775,9 @@ model GatewayIntent {
   refundedCents     Int               @default(0)
   state             String            @default("QUEUED") @db.VarChar(24)
   providerReference String?
+  providerResourceId String?
+  pagBankAccountId  String?           @db.Uuid
+  pagBankAccount    PagBankAccount?   @relation(fields: [pagBankAccountId], references: [id], onDelete: Restrict)
   pixPayload        String?
   pixImage          String?
   expiresAt         DateTime
@@ -789,10 +800,47 @@ model GatewayIntent {
   ticketRefundCost  TicketRefundCost?
 
   @@unique([environment, providerReference])
+  @@unique([provider, environment, providerResourceId])
   @@unique([environment, pixEndToEndId])
   @@index([provider, environment, nextAttemptAt])
   @@index([environment, nextAttemptAt])
   @@index([ticketId, createdAt])
+}
+
+model PagBankSetting {
+  tenantSlug  String @db.VarChar(60)
+  environment String @db.VarChar(20)
+  clientId    String?
+  applicationEncrypted String?
+  activeAccountId String? @unique @db.Uuid
+  activeAccount PagBankAccount? @relation(fields: [activeAccountId], references: [id], onDelete: Restrict)
+  version Int @default(1)
+  @@id([tenantSlug, environment])
+}
+
+model PagBankAccount {
+  id String @id @default(uuid()) @db.Uuid
+  tenantSlug String @db.VarChar(60)
+  environment String @db.VarChar(20)
+  sellerId String?
+  method String @db.VarChar(16)
+  credentialsEncrypted String
+  refreshAt DateTime?
+  refreshLeaseUntil DateTime?
+  refreshLeaseToken String? @db.Uuid
+  activeIn PagBankSetting?
+  intents GatewayIntent[]
+  @@index([tenantSlug, environment, sellerId])
+}
+
+model PagBankAuthorization {
+  stateHash String @id
+  tenantSlug String @db.VarChar(60)
+  environment String @db.VarChar(20)
+  actorId String @db.Uuid
+  settingsVersion Int
+  expiresAt DateTime
+  @@index([expiresAt])
 }
 
 // A late payment can be refunded without ever issuing a TicketPayment receipt.

@@ -3,6 +3,7 @@ import { serializable } from '../lib/business-rules.js';
 import { readBusinessSettings } from '../lib/business-settings.js';
 import { AppError } from '../lib/errors.js';
 import { requirePurchaseDocument } from './purchase-document.js';
+import { bankIntentFields, bankPixMode } from '../payments/pix-provider.js';
 
 export const membershipSignature = row => createHash('sha256').update(JSON.stringify(row ? [row.id, row.planId, row.status, row.validUntil, row.lastOrderId] : null)).digest('hex');
 const fail = (code, message) => new AppError(409, code, message);
@@ -16,7 +17,7 @@ export function createMembershipStore(db, settings, now = () => new Date()) {
       if (!user?.active || user.role !== 'USER') throw new AppError(403, 'MEMBERSHIP_USER_ONLY', 'Use uma conta ativa de torcedor.');
       const existing = await tx.membershipOrder.findUnique({ where: { userId_requestKey: { userId, requestKey: input.requestKey } }, include: { intent: { select: { id: true } } } });
       if (existing) { if (existing.planId !== input.planId || existing.priceCents !== input.expectedPriceCents) throw fail('MEMBERSHIP_KEY_REUSED', 'A tentativa pertence a outro plano.'); return render(existing); }
-      if (settings.PAYMENT_MODE !== 'sicredi') throw fail('MEMBERSHIP_PIX_DISABLED', 'O pagamento de planos ainda não foi habilitado pelo clube.');
+      if (!bankPixMode(settings)) throw fail('MEMBERSHIP_PIX_DISABLED', 'O pagamento de planos ainda não foi habilitado pelo clube.');
       if (user.membership?.status === 'ACTIVE' && user.membership.validUntil > now()) throw fail('MEMBERSHIP_ALREADY_ACTIVE', 'Sua associação já está ativa. Aguarde o término para renovar ou fale com o clube.');
       const pending = await tx.membershipOrder.findFirst({ where: { userId, status: 'PENDING', expiresAt: { gt: now() } }, include: { intent: { select: { id: true } } } });
       if (pending) { if (pending.planId !== input.planId) throw fail('MEMBERSHIP_PENDING', 'Você já tem um Pix em aberto. Consulte seu pedido antes de escolher outro plano.'); return render(pending); }
@@ -26,10 +27,9 @@ export function createMembershipStore(db, settings, now = () => new Date()) {
       await requirePurchaseDocument(tx, userId);
       const rules = await readBusinessSettings(tx);
       const id = randomUUID(), expiresAt = new Date(now().getTime() + rules.membershipPaymentMinutes * 60000);
+      const bankFields = await bankIntentFields(tx, settings, userId);
       const order = await tx.membershipOrder.create({ data: { id, userId, planId: plan.id, planName: plan.name, priceCents: plan.priceCents, durationDays: plan.durationDays, requestKey: input.requestKey, beforeSignature: membershipSignature(user.membership), expiresAt, createdAt: now(), intent: { create: {
-        provider: 'sicredi', environment: settings.SICREDI_PIX_ENV, generation: `membership:${id}`, amountCents: plan.priceCents, expiresAt,
-        providerReference: `${settings.SICREDI_PIX_TXID_PREFIX}${randomUUID().replaceAll('-', '')}`,
-        snapshot: { userId, receivingKeyHash: createHash('sha256').update(settings.SICREDI_PIX_RECEIVING_KEY).digest('hex') },
+        ...bankFields, generation: `membership:${id}`, amountCents: plan.priceCents, expiresAt,
       } } }, include: { intent: { select: { id: true } } } });
       await tx.auditLog.create({ data: { actorId: userId, action: 'MEMBERSHIP_PIX_REQUESTED', entityId: id, details: { planId: plan.id, priceCents: plan.priceCents, durationDays: plan.durationDays } } });
       return render(order);

@@ -3,24 +3,24 @@ import { Modal, View, Pressable, ScrollView, KeyboardAvoidingView, Platform, Sty
 import { Text } from './Typography';
 import { X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { BlurView } from 'expo-blur';
 import { useTheme } from '../theme/ThemeProvider';
 import { AdminButton } from './admin/AdminControls';
+import { AdminModalBackdrop, useAdminModalBackdrop } from './admin/AdminModalBackdrop';
 export function Sheet({ visible, title, description, onClose, children, footer, closeDisabled = false, centered = false, editor = false }: React.PropsWithChildren<{
   visible: boolean; title: string; description?: string; onClose: () => void; footer?: React.ReactNode; closeDisabled?: boolean; centered?: boolean; editor?: boolean;
 }>) {
   const { colors, variant, isDark } = useTheme();
+  const adminBackdrop = useAdminModalBackdrop();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const desktop = width >= 768 && (Platform.OS === 'web' || variant === 'admin');
   const dialog = centered || desktop;
   const radius = variant === 'admin' ? 12 : 20;
   const close = () => { if (!closeDisabled) onClose(); };
-  if (editor) return <Modal visible={visible} presentationStyle="overFullScreen" transparent
+  if (adminBackdrop) return <Modal visible={visible} presentationStyle="overFullScreen" transparent hardwareAccelerated
     animationType="none" onRequestClose={close}>
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={[editorStyles.overlay, { paddingTop: Math.max(insets.top, 12), paddingBottom: Math.max(insets.bottom, 12) }]}>
-      {Platform.OS !== 'android' && <BlurView pointerEvents="none" intensity={40} tint={isDark ? 'dark' : 'light'} style={StyleSheet.absoluteFill} />}
-      <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: isDark ? '#090609bc' : '#1b101583' }]} />
+      <AdminModalBackdrop onDismiss={!editor && !closeDisabled ? onClose : undefined} />
       <View role="dialog" aria-modal accessibilityLabel={title} accessibilityViewIsModal
         style={[editorStyles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
         <View style={[editorStyles.header, { borderColor: colors.border }]}>
@@ -30,7 +30,8 @@ export function Sheet({ visible, title, description, onClose, children, footer, 
           </View>
           <AdminButton label="Fechar janela" icon={X} iconOnly variant="ghost" disabled={closeDisabled} onPress={close} />
         </View>
-        <ScrollView style={editorStyles.scroll} contentContainerStyle={editorStyles.content} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+        <ScrollView style={[editorStyles.scroll, Platform.OS === 'web' && { colorScheme: isDark ? 'dark' : 'light' } as object]}
+          contentContainerStyle={editorStyles.content} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
           {children}
         </ScrollView>
         {!!footer && <View style={[editorStyles.footer, { borderColor: colors.border, backgroundColor: colors.surface }]}>{footer}</View>}

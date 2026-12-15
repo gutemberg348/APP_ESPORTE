@@ -3,6 +3,7 @@ import { View, Pressable, Modal, ScrollView, ActivityIndicator, Switch, Platform
 import { CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Eye, EyeOff, Moon, Search, SlidersHorizontal, MoreHorizontal, Sun, X, type LucideIcon } from 'lucide-react-native';
 import { Text, TextInput } from '../Typography';
 import { useTheme } from '../../theme/ThemeProvider';
+import { AdminModalBackdrop, useAdminModalBackdrop } from './AdminModalBackdrop';
 import { calendarMonth, calendarToday, calendarValue, displayCalendarValue, readCalendarValue, shiftCalendarMonth, type CalendarDate } from '../../utils/admin-calendar';
 import type { InputMask } from '@nacional/shared/forms';
 
@@ -58,6 +59,7 @@ export function AdminField({ label, value, onChange, numeric = false, hint, erro
 type Anchor = { x: number; y: number; width: number; height: number };
 function ControlPopover({ title, anchor, onClose, children, width = 360, height = 540 }: React.PropsWithChildren<{ title: string; anchor: Anchor | null; onClose: () => void; width?: number; height?: number }>) {
   const { colors } = useTheme(), viewport = useWindowDimensions();
+  const adminBackdrop = useAdminModalBackdrop();
   const desktop = Platform.OS === 'web' && viewport.width >= 768;
   const popoverWidth = Math.min(viewport.width - 32, Math.max(width, anchor?.width || 0));
   const maxHeight = Math.max(160, Math.min(height, viewport.height - 64));
@@ -65,7 +67,8 @@ function ControlPopover({ title, anchor, onClose, children, width = 360, height 
   const below = (anchor?.y || 0) + (anchor?.height || 0) + 8;
   const above = (anchor?.y || 0) - maxHeight - 8;
   const top = below + maxHeight <= viewport.height - 16 ? below : above >= 16 ? above : Math.max(16, viewport.height - maxHeight - 16);
-  return <Modal transparent animationType="fade" presentationStyle="overFullScreen" visible onRequestClose={onClose}><View style={{ flex: 1, justifyContent: desktop ? undefined : 'center', alignItems: desktop ? undefined : 'center', padding: desktop ? 0 : 16 }}><Pressable accessibilityLabel="Fechar seleção" onPress={onClose} style={[StyleSheet.absoluteFill, { backgroundColor: desktop ? 'transparent' : '#00000050' }]} /><View accessibilityViewIsModal style={{ width: popoverWidth, maxHeight, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, ...(desktop ? { position: 'absolute', top, left } : {}), ...(Platform.OS === 'web' ? { boxShadow: '0 12px 48px #00000020' } : {}) }}><View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: 5, paddingBottom: 9, gap: 10 }}><Text style={{ color: colors.text, fontSize: 13, fontWeight: '600', flex: 1 }}>{title}</Text><AdminButton label="Fechar seleção" icon={X} iconOnly variant="ghost" onPress={onClose} /></View>{children}</View></View></Modal>;
+  return <Modal transparent hardwareAccelerated={adminBackdrop} animationType={adminBackdrop ? 'none' : 'fade'} presentationStyle="overFullScreen" visible onRequestClose={onClose}><View style={{ flex: 1, justifyContent: desktop ? undefined : 'center', alignItems: desktop ? undefined : 'center', padding: desktop ? 0 : 16 }}>{adminBackdrop ? <AdminModalBackdrop light onDismiss={onClose} />
+    : <Pressable accessibilityLabel="Fechar seleção" onPress={onClose} style={[StyleSheet.absoluteFill, { backgroundColor: desktop ? 'transparent' : '#00000050' }]} />}<View accessibilityViewIsModal style={{ width: popoverWidth, maxHeight, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, ...(desktop ? { position: 'absolute', top, left } : {}), ...(Platform.OS === 'web' ? { boxShadow: '0 12px 48px #00000020' } : {}) }}><View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: 5, paddingBottom: 9, gap: 10 }}><Text style={{ color: colors.text, fontSize: 13, fontWeight: '600', flex: 1 }}>{title}</Text><AdminButton label="Fechar seleção" icon={X} iconOnly variant="ghost" onPress={onClose} /></View>{children}</View></View></Modal>;
 }
 export interface AdminOption { value: string; label: string; description?: string; disabled?: boolean }
 interface SelectProps { label: string; value: string; options: AdminOption[]; onChange: (value: string) => void; placeholder?: string; hint?: string; error?: string; disabled?: boolean; required?: boolean; grow?: boolean; searchable?: boolean }

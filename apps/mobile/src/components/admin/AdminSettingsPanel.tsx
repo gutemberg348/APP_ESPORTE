@@ -11,6 +11,7 @@ import { Panel } from '../ui';
 import { Sheet } from '../Sheet';
 import { AdminButton, AdminField, AdminFormGrid, AdminNotice, AdminSection, AdminSelect, AdminToggle } from './AdminControls';
 import { useShopAction } from './shop/useShopAction';
+import { AdminPagBankPanel } from './AdminPagBankPanel';
 
 const fields = [
   ['membershipPaymentMinutes', 'Pagamento da associação (minutos)', 1, 1440],
@@ -25,7 +26,7 @@ function integer(value: string, min: number, max: number, label: string) {
   if (!/^\d+$/.test(value) || Number(value) < min || Number(value) > max) throw new Error(`${label}: informe um inteiro entre ${min} e ${max}.`);
   return Number(value);
 }
-export function AdminSettingsPanel({ refreshKey, onSelect }: { refreshKey: number; onSelect: (section: string) => void }) {
+export function AdminSettingsPanel({ refreshKey, onSelect, onOpenCommission }: { refreshKey: number; onSelect: (section: string) => void; onOpenCommission: () => void }) {
   const { token } = useSession(), { colors } = useTheme();
   const [settings, setSettings] = useState<BusinessSettings | null>(null), [rewards, setRewards] = useState<AdminReward[]>([]), [edit, setEdit] = useState<AdminReward | null | undefined>(), [notice, setNotice] = useState('');
   const { busy, error, run } = useShopAction();
@@ -35,12 +36,15 @@ export function AdminSettingsPanel({ refreshKey, onSelect }: { refreshKey: numbe
     {!!error && <AdminNotice tone="error">{error}</AdminNotice>}{!!notice && <AdminNotice>{notice}</AdminNotice>}
     <AdminNotice>Alterações valem para novas operações. Pedidos, taxas já conciliadas, prazos de reservas existentes e resgates anteriores mantêm os valores registrados.</AdminNotice>
     <Panel><AdminSection title="Valores e percentuais" description="Cada valor é mantido no seu cadastro, sem repetir a configuração em outras telas.">
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{[
-        ['Financeiro', 'Comissão, taxa estimada do gateway e repasse'], ['Loja', 'Produtos, estoque, frete e retirada'],
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+      <AdminButton label="Comissão por venda" onPress={onOpenCommission} />
+      {[
+        ['Loja', 'Produtos, estoque, frete e retirada'],
         ['Partidas', 'Preços de ingressos e capacidade por setor'], ['Planos', 'Mensalidades e descontos'], ['Parceiros', 'Cashback, comissão e recebedores'],
       ].map(([section, label]) => <AdminButton key={section} label={label!} onPress={() => onSelect(section!)} />)}</View>
       <Text style={{ color: colors.muted, fontSize: 12 }}>Em Financeiro → Configurações, a taxa estimada serve para previsão. Quando o gateway informa a tarifa efetiva, ela é usada na conciliação.</Text>
     </AdminSection></Panel>
+    {token && <AdminPagBankPanel token={token} refreshKey={refreshKey} />}
     {settings ? <SettingsForm key={`${settings.version}:${settings.updatedAt}`} settings={settings} onSaved={async () => { await load(); setNotice('Configurações salvas.'); }} /> : <Text style={{ color: colors.muted }}>Carregando configurações…</Text>}
     <Panel><AdminSection title="Recompensas de pontos" description="Cadastre experiências, custo em pontos, vagas disponíveis e disponibilidade no app.">
       <AdminButton label="Cadastrar recompensa" primary disabled={busy} onPress={() => setEdit(null)} />

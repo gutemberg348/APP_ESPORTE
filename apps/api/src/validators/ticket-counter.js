@@ -6,6 +6,7 @@ export const counterSaleSchema = z.object({
   cpf: z.string().regex(/^[\d.-]{11,14}$/).transform(s => s.replace(/\D/g, '')).refine(s => s.length === 11 && validTaxId(s), 'Informe um CPF válido.'),
   lotId: z.uuid(), unitCents: z.number().int().nonnegative(), quantity: z.number().int().min(1).max(10),
   method: z.enum(['CASH','CARD','PIX','PAGBANK']),
+  buyer: z.object({ name: z.string().trim().min(2).max(120), email: z.email().max(254) }).strict().optional(),
   seat: z.object({ block: z.number().int().positive(), row: z.string().trim().toUpperCase().regex(/^[A-Z]{1,10}$/), first: z.number().int().positive() }).strict().optional(),
 }).strict();
 

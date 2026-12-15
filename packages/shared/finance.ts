@@ -17,6 +17,7 @@ export interface FinancialSettings {
 }
 export interface ClubPayout {
   id: string;
+  direction: 'TO_CLUB' | 'TO_COMPANY';
   amountCents: number;
   balanceBeforeCents: number;
   recipient: string;
@@ -34,6 +35,9 @@ export interface WithdrawalRequest { id: string; amountCents: number; recipient:
 export interface WithdrawalSummary extends Pick<FinancialSummary,
   'grossCents' | 'refundedCents' | 'gatewayFeeCents' | 'companyCents' | 'clubEarnedCents'
   | 'availableCents' | 'totalSentCents' | 'outstandingCents'
+  | 'directClubReceipts' | 'grossReceivedByClubCents' | 'clubShareOnReceiptsCents'
+  | 'clubRefundedCents' | 'clubGatewayFeeCents' | 'commissionOnClubReceiptsCents'
+  | 'totalPaidToCompanyCents' | 'companyDueCents' | 'companyCollectibleCents'
 > {
   availableToRequestCents: number;
   pendingCents: number;
@@ -48,6 +52,14 @@ export interface FinancialSummary {
   legacyManualSales: { id: string; reference: string; amountCents: number; ticket: { match: { homeTeam: string; awayTeam: string } } }[];
   legacyCounterSales: { id: string; metodoBalcao: string | null; valorTotalCentavos: number; criadoEm: string; partida: { timeMandante: string; timeVisitante: string } }[];
   commissionOnClubReceiptsCents: number;
+  directClubReceipts: boolean;
+  grossReceivedByClubCents: number;
+  clubRefundedCents: number;
+  clubGatewayFeeCents: number;
+  clubShareOnReceiptsCents: number;
+  totalPaidToCompanyCents: number;
+  companyDueCents: number;
+  companyCollectibleCents: number;
   grossCents: number;
   refundedCents: number;
   gatewayFeeCents: number;

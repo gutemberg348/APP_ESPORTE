@@ -21,7 +21,7 @@ import { AdminBadge } from '../components/admin/AdminLayout';
 const paymentOptions = [
   { value: 'CASH', label: 'Dinheiro', icon: Banknote },
   { value: 'CARD', label: 'Cartão físico', icon: CreditCard },
-  { value: 'PIX', label: 'Pix Sicredi', icon: QrCode },
+  { value: 'PIX', label: 'Pix', icon: QrCode },
 ];
 const statusLabels: Record<string, string> = {
   PENDENTE: 'A receber', PAGO: 'Pago', CANCELADO: 'Cancelado', EXPIRADO: 'Expirado',
@@ -35,6 +35,7 @@ export function TicketCounterScreen({ onBack }: { onBack?: () => void }) {
   const [history, setHistory] = useState(false);
   const [lots, setLots] = useState<CounterLot[]>([]), [recent, setRecent] = useState<CounterOrder[]>([]);
   const [match, setMatch] = useState(''), [lotId, setLotId] = useState(''), [cpf, setCpf] = useState('');
+  const [buyerName, setBuyerName] = useState(''), [buyerEmail, setBuyerEmail] = useState('');
   const [quantity, setQuantity] = useState('1'), [method, setMethod] = useState('CASH');
   const [block, setBlock] = useState(''), [row, setRow] = useState(''), [first, setFirst] = useState('');
   const [receipt, setReceipt] = useState<CounterReceipt | null>(null), [security, setSecurity] = useState(false);
@@ -52,7 +53,9 @@ export function TicketCounterScreen({ onBack }: { onBack?: () => void }) {
     }
   }
   const n = Number(quantity), document = cpf.replace(/\D/g, '');
+  const buyerNeeded = method === 'PIX' && lot?.pixProvider === 'pagbank';
   const valid = !!lot && document.length === 11 && validTaxId(document) && Number.isInteger(n) && n >= 1 && n <= Math.min(10, lot.available) && (method !== 'PIX' || (lot.pixAvailable !== false && lot.unitCents > 0))
+    && (!buyerNeeded || (buyerName.trim().length >= 2 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(buyerEmail.trim())))
     && (!lot.sector.numerado || (Number(block) > 0 && /^[A-Z]{1,10}$/.test(row) && Number(first) > 0));
   async function run(work: () => Promise<unknown>) {
     if (lock.current) return;
@@ -120,10 +123,12 @@ export function TicketCounterScreen({ onBack }: { onBack?: () => void }) {
     await AsyncStorage.setItem(storage, ref); key.current = ref; setPending(ref);
     try {
       const result = await counterApi.sell(token!, { key: ref, cpf: document, lotId, quantity: n, method, unitCents: lot.unitCents,
+        ...(buyerNeeded && { buyer: { name: buyerName.trim(), email: buyerEmail.trim() } }),
         ...(lot.sector.numerado && { seat: { block: Number(block), row, first: Number(first) } }) });
+      setBuyerName(''); setBuyerEmail('');
       await finish(result);
     } catch (e) {
-      if (e instanceof ApiError && ([409,422].includes(e.status) || e.code === 'SICREDI_DISABLED') && e.code !== 'COUNTER_KEY_CONFLICT') {
+      if (e instanceof ApiError && ([409,422].includes(e.status) || ['SICREDI_DISABLED', 'PIX_DISABLED', 'PAGBANK_ACCOUNT_REQUIRED'].includes(e.code)) && e.code !== 'COUNTER_KEY_CONFLICT') {
         await AsyncStorage.removeItem(storage); key.current = ''; setPending(''); await reload();
       }
       throw e;
@@ -178,10 +183,14 @@ export function TicketCounterScreen({ onBack }: { onBack?: () => void }) {
             const selected = method === value;
             return <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: selected }} onPress={() => setMethod(value)}
               style={{ flexGrow: 1, padding: 10, minHeight: 48, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6, borderRadius: 8, borderWidth: 1, borderColor: selected ? colors.primary : colors.border, backgroundColor: selected ? colors.primarySoft : colors.surface }}>
-              <Icon size={17} color={selected ? colors.primary : colors.muted} /><Text style={{ color: selected ? colors.primary : colors.text, fontSize: 13, fontWeight: '600' }}>{label}</Text>
+              <Icon size={17} color={selected ? colors.primary : colors.muted} /><Text style={{ color: selected ? colors.primary : colors.text, fontSize: 13, fontWeight: '600' }}>{value === 'PIX' && lot?.pixProvider === 'pagbank' ? 'Pix PagBank' : label}</Text>
             </Pressable>;
           })}
         </View>
+        {buyerNeeded && <>
+          <AdminField label="Nome do comprador" value={buyerName} onChange={setBuyerName} maxLength={120} required />
+          <AdminField label="E-mail do comprador" value={buyerEmail} onChange={setBuyerEmail} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} maxLength={254} required />
+        </>}
         <View style={{ flexDirection: 'row', alignItems: 'center', paddingTop: 14, borderTopWidth: 1, borderColor: colors.border }}><Text style={{ flex: 1, color: colors.muted }}>Total da venda</Text><Text heading style={{ color: colors.text, fontSize: 24, fontWeight: '700' }}>{lot ? money(n * lot.unitCents) : '—'}</Text></View>
         <AdminButton icon={ArrowRight} size="large" label="Confirmar reserva" disabled={!valid || busy} primary onPress={() => void run(sell)} />
     </Panel>}
@@ -193,7 +202,7 @@ export function TicketCounterScreen({ onBack }: { onBack?: () => void }) {
           <AdminNotice>Abra o pedido {receipt.id.slice(-6)} no app da Moderninha com sua conta de vendedor.</AdminNotice>
           <AdminButton label="Consultar pagamento" loading={busy} onPress={() => void run(async () => { await finish(await counterApi.receipt(token!, receipt.chaveBalcao)); })} />
         </> : receipt.metodoBalcao === 'PIX' ? <PixCheckout key={receipt.chaveBalcao} counterKey={receipt.chaveBalcao}
-          reservation={{ expiresAt: receipt.expiraEm, instructions: 'Aguarde a confirmação do Sicredi.' }}
+          reservation={{ expiresAt: receipt.expiraEm, instructions: 'Aguarde a confirmação do pagamento Pix.' }}
           onChanged={async () => {
             const fresh = await counterApi.receipt(token!, receipt.chaveBalcao);
             setReceipt(current => current?.id === fresh.id ? fresh : current);

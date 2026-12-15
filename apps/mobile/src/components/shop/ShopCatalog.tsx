@@ -405,6 +405,8 @@ function ShopProductCard({
           <Text
             style={{
               fontSize: 19,
+              lineHeight: 27,
+              flexShrink: 1,
               fontWeight: "800",
               letterSpacing: -0.5,
               color: colors.text,

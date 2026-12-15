@@ -50,9 +50,13 @@ test('public news excludes drafts and other clubs and admin edits are versioned'
   assert.equal((await write('/v1/admin/news', 'POST', draft, 'fan')).status, 403);
   assert.equal((await write('/v1/admin/news', 'POST', { ...draft, imageUrl: null, published: true })).status, 422);
   assert.equal((await write('/v1/admin/news', 'POST', { ...draft, videoUrl: 'javascript:alert(1)' })).status, 422);
+  assert.equal((await write('/v1/admin/news', 'POST', { ...draft, contentBlocks: [
+    { type: 'paragraph', text: draft.body }, { type: 'image', url: 'http://media.example.test/foto.jpg', caption: '' },
+  ] })).status, 422);
   const created = await write('/v1/admin/news', 'POST', draft);
   assert.equal(created.status, 201);
   const item = await responseData(created);
+  assert.deepEqual(item.contentBlocks, []);
   const detail = '/v1/news/' + item.id;
   const edit = '/v1/admin/news/' + item.id;
 
@@ -60,12 +64,22 @@ test('public news excludes drafts and other clubs and admin edits are versioned'
   assert.deepEqual(await responseData(await inject(app, '/v1/news')), { items: [], next: null });
   assert.equal((await inject(app, detail)).status, 404);
 
-  const published = await responseData(await write(edit, 'PATCH', { ...draft, version: item.version, published: true }));
+  const contentBlocks = [
+    { type: 'paragraph', text: draft.body },
+    { type: 'image', url: '/media/shop/upload-329b84a1-8945-4c58-9c75-47c05ab8b712.webp', caption: 'A torcida no estádio' },
+    { type: 'heading', text: 'Próximas partidas' },
+    { type: 'image', url: 'https://media.example.test/estadio.webp', caption: '' },
+    { type: 'paragraph', text: 'A agenda será publicada em breve.' },
+  ];
+  const published = await responseData(await write(edit, 'PATCH', { ...draft, contentBlocks, version: item.version, published: true }));
   assert.ok(published.publishedAt);
   const feed = await responseData(await inject(app, '/v1/news'));
   assert.equal(feed.items[0].id, item.id);
   assert.equal(feed.items[0].body, undefined);
-  assert.equal((await responseData(await inject(app, detail))).body, draft.body);
+  assert.equal(feed.items[0].contentBlocks, undefined);
+  const formatted = await responseData(await inject(app, detail));
+  assert.deepEqual(formatted.contentBlocks, contentBlocks);
+  assert.equal(formatted.body, `${draft.body}\n\nPróximas partidas\n\nA agenda será publicada em breve.`);
   assert.equal((await write(edit, 'PATCH', { ...draft, version: item.version, published: true })).status, 409);
 
   await client.newsArticle.createMany({
@@ -76,7 +90,9 @@ test('public news excludes drafts and other clubs and admin edits are versioned'
   assert.deepEqual([first.items.length, second.items.length, second.next], [10, 2, null]);
   assert.equal(new Set([...first.items, ...second.items].map(entry => entry.id)).size, 12);
 
-  assert.equal((await write(edit, 'PATCH', { ...draft, version: published.version })).status, 200);
+  const unpublished = await write(edit, 'PATCH', { ...draft, body: formatted.body, version: published.version });
+  assert.equal(unpublished.status, 200);
+  assert.deepEqual((await responseData(unpublished)).contentBlocks, contentBlocks);
   assert.equal((await inject(app, detail)).status, 404);
   assert.equal(await client.auditLog.count({ where: { entityId: item.id } }), 3);
 });

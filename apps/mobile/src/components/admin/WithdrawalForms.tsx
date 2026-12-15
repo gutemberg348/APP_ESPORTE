@@ -17,6 +17,7 @@ import { PayoutAttachments } from "./PayoutAttachments";
 import { useShopAction } from "./shop/useShopAction";
 import { useSession } from "../../providers/SessionProvider";
 import { withdrawalsApi } from "../../services/withdrawals";
+import { financeApi } from "../../services/finance";
 import { requestKey, parseAmount } from "../../utils/payments";
 import { formDate, parseClubDate } from "../../utils/admin";
 import { money } from "../../utils/format";
@@ -48,7 +49,7 @@ export function WithdrawalCreateForm({
       <AdminNotice>
         Saldo disponível de {money(expectedAvailable)}. O valor solicitado fica reservado enquanto o pedido está em análise.
       </AdminNotice>
-      {summary.canRequestToday === false && <AdminNotice tone="warning">Hoje os pedidos de saque estão fechados. Confira o próximo dia na tela de Saques.</AdminNotice>}
+      {summary.canRequestToday === false && <AdminNotice tone="warning">Hoje os pedidos de saque estão fechados. Confira o próximo dia na tela de Repasses.</AdminNotice>}
       <AdminField
         label="Valor solicitado"
         prefix="R$"
@@ -101,6 +102,51 @@ export function WithdrawalCreateForm({
             await onSaved();
           })
         }
+      />
+    </Sheet>
+  );
+}
+export function CompanyTransferForm({
+  collectibleCents, onClose, onSaved,
+}: {
+  collectibleCents: number;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const { token } = useSession();
+  const { busy, error, run } = useShopAction();
+  const [expectedBalance] = useState(collectibleCents);
+  const [amount, setAmount] = useState(centsInput(collectibleCents));
+  const [reference, setReference] = useState("");
+  const [date, setDate] = useState(() => formDate(new Date().toISOString()));
+  const [notes, setNotes] = useState("");
+  const [verified, setVerified] = useState(false);
+  const [key] = useState(requestKey);
+  return (
+    <Sheet visible centered title="Registrar repasse recebido" closeDisabled={busy} onClose={onClose}>
+      <AdminNotice>
+        Valor a receber de {money(expectedBalance)}. Confira o crédito na conta da empresa e registre o valor que o clube já transferiu.
+      </AdminNotice>
+      <AdminField label="Valor recebido" prefix="R$" value={amount} onChange={setAmount} numeric required editable={!busy} />
+      <AdminField label="Identificador da transferência" value={reference} onChange={setReference} maxLength={100} required editable={!busy} />
+      <AdminDateTimeField label="Data e hora do recebimento" value={date} onChange={setDate} disabled={busy} />
+      <AdminField label="Observações" value={notes} onChange={setNotes} maxLength={1000} multiline editable={!busy} />
+      <AdminToggle checkbox label="Conferi o crédito na conta da empresa" value={verified} onChange={setVerified} disabled={busy} />
+      {!!error && <AdminNotice tone="error">{error}</AdminNotice>}
+      <AdminButton primary label="Confirmar recebimento" loading={busy}
+        disabled={!token || !verified || !amount || reference.trim().length < 5}
+        onPress={() => void run(async () => {
+          await financeApi.recordCompanyTransfer(token!, {
+            amountCents: parseAmount(amount),
+            expectedBalanceCents: expectedBalance,
+            reference: reference.trim(),
+            transferredAt: parseClubDate(date),
+            notes: notes.trim(),
+            transferVerified: true,
+            requestKey: key,
+          });
+          onSaved();
+        })}
       />
     </Sheet>
   );

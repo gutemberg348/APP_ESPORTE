@@ -864,7 +864,7 @@ export function IngressosEmitidosV1Panel({
               </View>
 
               {!!bilheteVisivel.pedido?.metodoBalcao && <Text style={{ color: colors.muted, fontSize: 12 }}>
-                Bilheteria · {bilheteVisivel.pedido.usuario?.name} · {bilheteVisivel.pedido.metodoBalcao === 'PIX' ? 'Pix Sicredi' : bilheteVisivel.pedido.metodoBalcao === 'PAGBANK' ? 'Moderninha Smart' : bilheteVisivel.pedido.metodoBalcao === 'CARD' ? 'Cartão físico' : 'Dinheiro'} · Total do pedido {money(bilheteVisivel.pedido.valorTotalCentavos)}
+                Bilheteria · {bilheteVisivel.pedido.usuario?.name} · {bilheteVisivel.pedido.metodoBalcao === 'PIX' ? 'Pix' : bilheteVisivel.pedido.metodoBalcao === 'PAGBANK' ? 'Moderninha Smart' : bilheteVisivel.pedido.metodoBalcao === 'CARD' ? 'Cartão físico' : 'Dinheiro'} · Total do pedido {money(bilheteVisivel.pedido.valorTotalCentavos)}
               </Text>}
               {bilheteVisivel.blocoEscolhido ? (
                 <View
