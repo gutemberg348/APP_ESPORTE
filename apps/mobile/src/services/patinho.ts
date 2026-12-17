@@ -1,0 +1,32 @@
+import { request } from './api';
+
+export type PatinhoMessage = { role: 'user' | 'assistant'; content: string };
+export type PatinhoAction = 'news' | 'product' | 'report' | 'ticket';
+export type TicketReportPeriod = 'today' | 'week' | 'all';
+export type PatinhoTicketReport = {
+  range: TicketReportPeriod; onlineIssued: number; onlineUsed: number; counterIssued: number; counterUsed: number;
+  onlineGrossCents: number; onlineRefundedCents: number; counterPaidCents: number;
+};
+type PatinhoReply = { message: string; action?: PatinhoAction | null };
+
+export const patinhoApi = {
+  status: () => request<{ enabled: boolean }>('/assistant'),
+  chat: (message: string, history: PatinhoMessage[], adminToken?: string) => request<PatinhoReply>(
+    adminToken ? '/admin/assistant' : '/assistant',
+    { method: 'POST', token: adminToken, body: { message, history }, timeoutMs: 32000 },
+  ),
+  article: (token: string, body: { title: string; subject: string; revision?: string }) =>
+    request<{ summary: string; body: string }>('/admin/assistant/article', { method: 'POST', token, body, timeoutMs: 32000 }),
+  async cover(token: string, body: { title: string; subject: string; style?: string }) {
+    const { id } = await request<{ id: string }>('/admin/assistant/cover', { method: 'POST', token, body });
+    const deadline = Date.now() + 90000;
+    while (Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 2500));
+      const image = await request<{ state: 'pending' | 'ready' | 'failed'; url?: string }>(`/admin/assistant/cover?id=${encodeURIComponent(id)}`, { token });
+      if (image.state === 'ready' && image.url) return { url: image.url };
+      if (image.state === 'failed') throw new Error('Não foi possível gerar a capa. Tente novamente ou envie uma foto.');
+    }
+    throw new Error('A capa está demorando. Tente gerar novamente ou envie uma foto.');
+  },
+  report: (token: string, period: TicketReportPeriod) => request<PatinhoTicketReport>(`/admin/assistant/ticket-report?period=${period}`, { token }),
+};

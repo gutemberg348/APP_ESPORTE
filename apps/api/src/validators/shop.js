@@ -26,6 +26,7 @@ export const productSchema = z.object({ name: text(150).min(2), description: tex
   if (value.variants.some((variant) => variant.id && variant.initialStock !== undefined)) ctx.addIssue({ code: 'custom', path: ['variants'], message: 'Ajuste o estoque de variações existentes na aba Estoque.' });
 });
 export const updateProductSchema = productSchema.safeExtend({ id: z.uuid(), version });
+export const createProductSchema = productSchema.safeExtend({ creationKey: z.uuid().optional() });
 export const archiveSchema = z.object({ id: z.uuid(), version, reason: text(500).min(5) }).strict();
 export const stockSchema = z.object({ variantId: z.uuid(), version, quantity: z.number().int().min(-100000).max(100000).refine((value) => value !== 0), reason: text(500).min(5), requestKey: text(80).min(16) }).strict();
 export const shippingSchema = z.object({ name: text(100).min(2), postalCodeFrom: postalCode, postalCodeTo: postalCode, baseCents: amount, perKgCents: amount, freeAboveCents: amount.nullable(), minDays: z.number().int().min(0).max(120), maxDays: z.number().int().min(0).max(120), active: z.boolean() }).strict().refine((value) => value.postalCodeFrom <= value.postalCodeTo && value.minDays <= value.maxDays, 'Confira a faixa de CEP e os prazos.');

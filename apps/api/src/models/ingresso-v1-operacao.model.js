@@ -8,6 +8,7 @@ import { gateV1Service } from '../services/gate-v1.service.js';
 import { db } from '../config/database.js';
 import { env } from '../config/env.js';
 import { AppError } from '../lib/errors.js';
+import { createReplay } from '../lib/create-replay.js';
 
 function assertGateWindow(date, open, close) {
   const matchTime = new Date(date).getTime();
@@ -349,6 +350,9 @@ export async function issueTicketInTransaction(tx, actorId, input, order) {
   const lote = loteId ? alocacao.lotes.find(l => l.id === loteId) : standardLot(alocacao.lotes) ?? alocacao.lotes.find(l => l.ativo);
   if (!lote) {
     throw new AppError(404, 'LOTE_NAO_ENCONTRADO', 'Lote de ingresso não encontrado para este setor.');
+  }
+  if (input.expectedPriceCents !== undefined && lote.precoCentavos !== input.expectedPriceCents) {
+    throw new AppError(409, 'LOTE_PRECO_ALTERADO', 'O preço do lote mudou. Confira a partida e o valor antes de emitir.');
   }
   if (!lote.ativo || lote.quantidadeVendida + lote.quantidadeReservada + (standardLot(alocacao.lotes)?.id === lote.id ? appUsed : 0) >= lote.quantidadeMaxima) {
     throw new AppError(409, 'LOTE_ESGOTADO', 'A cota deste lote está esgotada.');
@@ -1072,9 +1076,23 @@ export const ingressoV1OperacaoModel = {
     });
   },
 
-  async issueTicket(actorId, input) {
+  async issueTicket(actorId, { creationKey, ...input }) {
     await releaseExpiredCounterOrders(db, env.TENANT_SLUG, input.partidaId);
-    return serializable(db, tx => issueTicketInTransaction(tx, actorId, input));
+    const replay = createReplay(creationKey, actorId, 'PATINHO_TICKET_CONFIRMED', input);
+    const readCreated = (client, id) => client.ingressoV1.findUniqueOrThrow({ where: { id }, include: ingressoInclude });
+    return serializable(db, async tx => {
+      const previous = await replay?.find(tx);
+      if (previous) return readCreated(tx, previous);
+      const created = await issueTicketInTransaction(tx, actorId, input);
+      if (replay) await tx.auditLog.create({ data: replay.log(created.id, { partidaId: input.partidaId }) });
+      return created;
+    }).catch(async error => {
+      if (error.code === 'P2002' && replay) {
+        const previous = await replay.find(db);
+        if (previous) return readCreated(db, previous);
+      }
+      throw error;
+    });
   },
 
   async deleteTicket(actorId, { id, reason }, client = db) {

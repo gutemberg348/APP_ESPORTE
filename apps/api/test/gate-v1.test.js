@@ -351,8 +351,14 @@ test('V1 gate migration, authorization, payment, single use and receipt recovery
     const { issueTicketInTransaction, ingressoV1OperacaoModel } = await import('../src/models/ingresso-v1-operacao.model.js');
     const manual = { partidaId: game.partidaId, alocacaoId: game.alocacaoId, loteId: lot.id,
       nomeTitular: 'Torcedor de teste', blocoEscolhido: 101, fileiraEscolhida: 'A', assentoEscolhido: 2 };
+    await assert.rejects(db.$transaction(tx => issueTicketInTransaction(tx, admin.id, { ...manual, expectedPriceCents: 1 })), { code: 'LOTE_PRECO_ALTERADO' });
     await assert.rejects(db.$transaction(tx => issueTicketInTransaction(tx, admin.id, manual)), { code: 'PAYMENT_METHOD_REQUIRED' });
     await db.$transaction(tx => issueTicketInTransaction(tx, admin.id, { ...manual, metodoBalcao: 'CASH' }));
+    const { ticketReport } = await import('../src/controllers/patinho.controller.js');
+    const report = await ticketReport(db, club.slug, 'all');
+    assert.ok(report.counterIssued >= 3);
+    assert.ok(report.counterPaidCents > 0);
+    assert.equal((await ticketReport(db, 'wrong-club', 'all')).counterIssued, 0);
     const net = await finance.summary();
     assert.equal(net.commissionOnClubReceiptsCents, 125 + 200);
     assert.equal(net.outstandingCents, 3800 - 125 - 200);

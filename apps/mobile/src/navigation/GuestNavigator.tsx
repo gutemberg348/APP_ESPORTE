@@ -21,6 +21,7 @@ import { captureInitialInvitation, readInvitation } from '../services/invitation
 import { useTheme } from '../theme/ThemeProvider';
 import { matchDate } from '../utils/format';
 import { ClubTabs } from './ClubTabs';
+import { PatinhoAssistant } from '../components/PatinhoAssistant';
 
 type AuthMode = 'login' | 'register';
 const authPaths = { login: '/entrar', register: '/cadastro' } as const;
@@ -36,6 +37,7 @@ export function GuestNavigator({ launching }: { launching: boolean }) {
   const { socialError } = useSession();
   const [auth, setAuth] = useState<AuthMode | null>(() => browserAuthMode() || (socialError ? 'login' : null));
   const [prompt, setPrompt] = useState<'waiting' | 'open' | 'dismissed'>('waiting');
+  const [patinhoOpen, setPatinhoOpen] = useState(false);
   const [tab, setTab] = useState<'home' | 'news'>('home');
   const [publicPage, setPublicPage] = useState<'matches' | 'tv' | 'stadium' | null>(null);
   const [matches, setMatches] = useState<Match[]>([]);
@@ -44,7 +46,7 @@ export function GuestNavigator({ launching }: { launching: boolean }) {
   const blurTarget = useRef<React.ComponentRef<typeof View>>(null);
   const homeScroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const navigated = useRef(false);
-  const showPrompt = !auth && !publicPage && prompt === 'open';
+  const showPrompt = !auth && !publicPage && !patinhoOpen && prompt === 'open';
 
   useEffect(() => {
     let active = true;
@@ -135,6 +137,7 @@ export function GuestNavigator({ launching }: { launching: boolean }) {
         } else setPrompt('open');
       }} />
     </BlurTargetView>
+    {!auth && !publicPage && !showPrompt && <PatinhoAssistant onOpenChange={setPatinhoOpen} />}
     {auth && <LoginScreen registering={auth === 'register'} onToggle={() => openAuth(auth === 'register' ? 'login' : 'register')} onBack={goHome} />}
     {showPrompt && <>
       <BlurView pointerEvents="none" blurTarget={blurTarget} blurMethod="dimezisBlurView"

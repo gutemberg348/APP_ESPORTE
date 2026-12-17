@@ -59,7 +59,10 @@ test('shop lifecycle conserves inventory, immutable receipts, reservations and r
   const users = await Promise.all(['ADMIN','USER','USER'].map((role, index) => db.user.create({ data: { purchaseDocument: { create: { cpf: '52998224725' } }, name: 'Pessoa teste', email: `shop${index}@test.local`, passwordHash: 'test', role } })));
   const [admin, user, other] = users;
   await t.test('SKU suggestions avoid unsaved, existing, inactive and archived references; saving never duplicates a SKU', async () => {
-    const existing = await store.saveProduct(admin.id, schema.productSchema.parse({ ...baseProduct, active: false, variants: [{ ...baseProduct.variants[0], sku: 'PRD-TAKEN', active: false }] }));
+    const draft = schema.createProductSchema.parse({ ...baseProduct, creationKey: randomUUID(), active: false, variants: [{ ...baseProduct.variants[0], sku: 'PRD-TAKEN', active: false }] });
+    const existing = await store.saveProduct(admin.id, draft);
+    assert.equal((await store.saveProduct(admin.id, draft)).id, existing.id);
+    await assert.rejects(store.saveProduct(admin.id, { ...draft, priceCents: 1000 }), { code: 'CREATE_REQUEST_CHANGED' });
     await store.archive(admin.id, { id: existing.id, version: existing.version, reason: 'Teste de referência arquivada' });
     const candidates = ['PRD-DRAFT', 'PRD-TAKEN', 'PRD-FREE'];
     const skus = createShopSkuStore(db, { candidate: () => candidates.shift() });

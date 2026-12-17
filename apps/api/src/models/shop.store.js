@@ -2,6 +2,7 @@ import { readBusinessSettings } from '../lib/business-settings.js';
 import { createHash } from 'node:crypto';
 import { serializable } from '../lib/business-rules.js';
 import { AppError } from '../lib/errors.js';
+import { createReplay } from '../lib/create-replay.js';
 import { publicShopOrder, reservedStock, settleShopOrder, shopError, shopOrderInclude, applyShopRefund, shopContactRemoved } from '../lib/shop-inventory.js';
 import { requirePurchaseDocument } from './purchase-document.js';
 import { bankPixEnvironment, pixConfigured } from '../payments/pix-provider.js';
@@ -57,8 +58,13 @@ export function createShopStore(client, { now = () => new Date(), shipping, sett
       return serializable(client, async (tx) => { const row = await tx.shopSettings.upsert({ where: { id: 'main' }, create: { id: 'main', ...data }, update: data }); await audit(tx, actorId, 'SHOP_SETTINGS_UPDATED', row.id, { fields: Object.keys(data) }); return row; });
     },
     products,
-    async saveProduct(actorId, { id, version, variants, ...data }) {
+    async saveProduct(actorId, { id, version, variants, creationKey, ...data }) {
+      const action = id ? 'SHOP_PRODUCT_UPDATED' : 'SHOP_PRODUCT_CREATED';
+      const replay = createReplay(creationKey, actorId, action, { ...data, variants });
+      const readCreated = (tx, productId) => tx.product.findUniqueOrThrow({ where: { id: productId }, include: { variants: true } });
       return serializable(client, async (tx) => {
+        const previousId = await replay?.find(tx);
+        if (previousId) return readCreated(tx, previousId);
         const uploaded = [...new Set((data.images || []).filter((uri) => uri.startsWith('/media/shop/upload-')))];
         if (uploaded.length) {
           const pattern = /^\/media\/shop\/upload-([a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})\.webp$/;
@@ -85,9 +91,18 @@ export function createShopStore(client, { now = () => new Date(), shipping, sett
           }
         }
         await tx.productVariant.updateMany({ where: { productId: row.id, id: { notIn: [...kept] } }, data: { active: false, version: { increment: 1 } } });
-        await audit(tx, actorId, previous ? 'SHOP_PRODUCT_UPDATED' : 'SHOP_PRODUCT_CREATED', row.id, { name: row.name, priceCents: row.priceCents, variants: [...kept] });
+        const details = { name: row.name, priceCents: row.priceCents, variants: [...kept] };
+        if (replay) await tx.auditLog.create({ data: replay.log(row.id, details) });
+        else await audit(tx, actorId, action, row.id, details);
         return tx.product.findUnique({ where: { id: row.id }, include: { variants: true } });
-      }).catch((error) => { if (error.code === 'P2002' && /sku/i.test(JSON.stringify(error.meta || {}))) throw shopError('SHOP_SKU_IN_USE', 'Um dos SKUs já foi cadastrado. Confira as referências ou gere outra antes de salvar.'); throw error; });
+      }).catch(async error => {
+        if (error.code === 'P2002') {
+          const previousId = await replay?.find(client);
+          if (previousId) return readCreated(client, previousId);
+          if (/sku/i.test(JSON.stringify(error.meta || {}))) throw shopError('SHOP_SKU_IN_USE', 'Um dos SKUs já foi cadastrado. Confira as referências ou gere outra antes de salvar.');
+        }
+        throw error;
+      });
     },
     archive(actorId, { id, version, reason }) {
       return serializable(client, async (tx) => { const row = await tx.product.findUnique({ where: { id } }); if (!row || row.archivedAt) throw missing(); if (row.version !== version) throw stale(); await tx.product.update({ where: { id }, data: { archivedAt: now(), active: false, version: { increment: 1 } } }); await audit(tx, actorId, 'SHOP_PRODUCT_ARCHIVED', id, { reason }); return { archived: true }; });

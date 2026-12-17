@@ -10,10 +10,11 @@ import type {
 } from "@nacional/shared/finance";
 import { centsInput } from "@nacional/shared/forms";
 import { financeApi } from "../../services/finance";
+import { pagBankApi } from "../../services/pagbank";
 import { withdrawalsApi } from "../../services/withdrawals";
 import { useSession } from "../../providers/SessionProvider";
 import { useTheme } from "../../theme/ThemeProvider";
-import { money } from "../../utils/format";
+import { messageOf, money } from "../../utils/format";
 import { weekdays as days } from "../../utils/admin";
 import { parseAmount } from "../../utils/payments";
 import { Text } from "../Typography";
@@ -85,18 +86,15 @@ function bps(value: string) {
 }
 export function AdminFinancePanel({
   refreshKey,
-  openSettings,
   onOpenWithdrawals,
 }: {
   refreshKey: number;
-  openSettings: boolean;
   onOpenWithdrawals: () => void;
 }) {
   const { token, member } = useSession(),
     { colors } = useTheme(),
     [revision, setRevision] = useState(0),
-    [tab, setTab] = useState(openSettings ? "Configurações" : "Resumo"),
-    [config, setConfig] = useState<FinancialSettings | null>(null),
+    [tab, setTab] = useState("Resumo"),
     [adopt, setAdopt] = useState(false),
     [oldOrder, setOldOrder] = useState<(Pick<FinancialSummary["legacyCounterSales"][number], "id" | "metodoBalcao" | "valorTotalCentavos"> & { source: "manual" | "counter" }) | null>(null),
     [oldFee, setOldFee] = useState(""),
@@ -105,13 +103,8 @@ export function AdminFinancePanel({
   const filters = useMemo(() => ({ limit: "25", offset: "0" }), []),
     summary = useAdminReport(loadSummary, filters, refreshKey + revision),
     { busy, error, run } = useShopAction();
-  useEffect(() => {
-    if (token)
-      void run(async () => setConfig(await financeApi.settings(token)));
-  }, [token, refreshKey]);
   const reload = async () => {
     setRevision((value) => value + 1);
-    setConfig(await financeApi.settings(token!));
   };
   const totals = summary.data;
   const direct = totals?.directClubReceipts === true;
@@ -138,24 +131,7 @@ export function AdminFinancePanel({
         <AdminNotice tone="error">{summary.error || error}</AdminNotice>
       )}
       {tab === "Configurações" ? (
-        config && owner ? (
-          <FinanceSettingsForm
-            key={config.version}
-            settings={config}
-            direct={direct}
-            onSaved={reload}
-          />
-        ) : config ? (
-          <ReportMetrics items={[
-            ...channelIds.map(id => ({ label: channels[id], value: formatRule(config.channelRules[id]), hint: direct && pixReceipts.has(id) ? "Pix do PagBank recebido pelo clube" : config.channelRules[id].recipient === "CLUB" ? "Clube recebe a venda" : "Empresa recebe a venda" })),
-            { label: "Tarifa prevista por cobrança", value: `${percent(config.gatewayBps)}% + ${money(config.gatewayFixedCents)}` },
-            ...(!direct ? [{ label: "Dias para solicitar saque", value: config.withdrawalWeekdays?.length === days.length ? "Todos os dias" : "Dias definidos pela empresa", hint: days.filter((_, day) => config.withdrawalWeekdays?.includes(day)).join(", ") || undefined }] : []),
-          ]} />
-        ) : (
-          <Text style={{ color: colors.muted }}>
-            Consultando configurações…
-          </Text>
-        )
+        <AdminFinanceSettings refreshKey={refreshKey} onSaved={reload} />
       ) : (
         <>
           <ReportMetrics
@@ -290,6 +266,48 @@ export function AdminFinancePanel({
     </View>
   );
 }
+export function AdminFinanceSettings({ refreshKey, onSaved }: {
+  refreshKey: number;
+  onSaved?: () => void;
+}) {
+  const { token, member } = useSession();
+  const { colors } = useTheme();
+  const [data, setData] = useState<{ settings: FinancialSettings; direct: boolean } | null>(null);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    if (!token) return;
+    let active = true;
+    setError("");
+    void Promise.all([financeApi.settings(token), pagBankApi.status(token)]).then(([settings, pagBank]) => {
+      if (active) setData(current => current && current.settings.version > settings.version ? current : { settings, direct: pagBank.enabled });
+    }).catch(err => {
+      if (active) setError(messageOf(err));
+    });
+    return () => { active = false; };
+  }, [token, refreshKey, retry]);
+
+  if (error) return <View style={{ gap: 10 }}>
+    <AdminNotice tone="error">{error}</AdminNotice>
+    <AdminButton label="Tentar novamente" onPress={() => setRetry(value => value + 1)} />
+  </View>;
+  if (!data) return <Text style={{ color: colors.muted }}>Consultando configurações…</Text>;
+  const { settings, direct } = data;
+  if (member?.role === "OWNER") return <View style={{ gap: 12 }}>
+    {!!notice && <AdminNotice tone="success">{notice}</AdminNotice>}
+    <FinanceSettingsForm key={settings.version} settings={settings} direct={direct} onSaved={saved => {
+      setData({ settings: saved, direct });
+      setNotice("Comissão e regras financeiras salvas.");
+      onSaved?.();
+    }} />
+  </View>;
+  return <ReportMetrics items={[
+    ...channelIds.map(id => ({ label: channels[id], value: formatRule(settings.channelRules[id]), hint: direct && pixReceipts.has(id) ? "Pix do PagBank recebido pelo clube" : settings.channelRules[id].recipient === "CLUB" ? "Clube recebe a venda" : "Empresa recebe a venda" })),
+    { label: "Tarifa prevista por cobrança", value: `${percent(settings.gatewayBps)}% + ${money(settings.gatewayFixedCents)}` },
+    ...(!direct ? [{ label: "Dias para solicitar saque", value: settings.withdrawalWeekdays?.length === days.length ? "Todos os dias" : "Dias definidos pela empresa", hint: days.filter((_, day) => settings.withdrawalWeekdays?.includes(day)).join(", ") || undefined }] : []),
+  ]} />;
+}
 function FinanceSettingsForm({
   settings,
   direct,
@@ -297,7 +315,7 @@ function FinanceSettingsForm({
 }: {
   settings: FinancialSettings;
   direct: boolean;
-  onSaved: () => Promise<unknown>;
+  onSaved: (settings: FinancialSettings) => void;
 }) {
   const { token } = useSession(),
     [company, setCompany] = useState(settings.companyName),
@@ -441,7 +459,7 @@ function FinanceSettingsForm({
                 throw error;
               }
             })) as FinancialSettings["channelRules"];
-            await financeApi.saveSettings(token!, {
+            const saved = await financeApi.saveSettings(token!, {
               version: settings.version,
               companyName: company,
               companyBps: channelRules.ONLINE.mode === "PERCENT" ? channelRules.ONLINE.value : 0,
@@ -454,7 +472,7 @@ function FinanceSettingsForm({
               clubRecipient: recipient,
               clubPixKey: pix,
             });
-            await onSaved();
+            onSaved(saved);
           })
         }
       />

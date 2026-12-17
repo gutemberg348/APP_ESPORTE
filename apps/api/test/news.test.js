@@ -53,9 +53,12 @@ test('public news excludes drafts and other clubs and admin edits are versioned'
   assert.equal((await write('/v1/admin/news', 'POST', { ...draft, contentBlocks: [
     { type: 'paragraph', text: draft.body }, { type: 'image', url: 'http://media.example.test/foto.jpg', caption: '' },
   ] })).status, 422);
-  const created = await write('/v1/admin/news', 'POST', draft);
+  const creationKey = 'a65d04c4-0d8e-4112-bfaa-435299e7f333';
+  const created = await write('/v1/admin/news', 'POST', { ...draft, creationKey });
   assert.equal(created.status, 201);
   const item = await responseData(created);
+  assert.equal((await responseData(await write('/v1/admin/news', 'POST', { ...draft, creationKey }))).id, item.id);
+  assert.equal((await write('/v1/admin/news', 'POST', { ...draft, title: 'Outro título', creationKey })).status, 409);
   assert.deepEqual(item.contentBlocks, []);
   const detail = '/v1/news/' + item.id;
   const edit = '/v1/admin/news/' + item.id;

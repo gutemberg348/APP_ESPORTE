@@ -2,7 +2,7 @@ import type { AdminNewsArticle, NewsArticle, NewsFields, NewsPreview } from '@na
 import { request } from './api';
 
 export type NewsPage = { items: NewsPreview[]; next: string | null };
-type NewsInput = NewsFields & { published: boolean };
+type NewsInput = NewsFields & { published: boolean; creationKey?: string };
 
 export const newsApi = {
   list: (after?: string) => request<NewsPage>(after ? '/news?after=' + encodeURIComponent(after) : '/news'),

@@ -23,6 +23,7 @@ import { SchoolScreen } from '../screens/SchoolScreen';
 import { ClubLoading } from '../components/ClubArrival';
 import { ClubOpening } from '../components/ClubOpening';
 import { ClubTabs } from './ClubTabs';
+import { PatinhoAssistant } from '../components/PatinhoAssistant';
 import { GuestNavigator, browserAuthMode } from './GuestNavigator';
 import { NewsScreen } from '../screens/NewsScreen';
 import { AdminLoginScreen } from '../screens/AdminLoginScreen';
@@ -180,6 +181,7 @@ function MainNavigator() {
     {error && data ? <Pressable onPress={() => void refresh()}><Text style={{ color: colors.danger, padding: 12, fontSize: 12 }}>{error} Toque para tentar novamente.</Text></Pressable> : null}
     <View style={{ flex: 1, minHeight: 0 }}>{tab === 'news' && !school && !paymentPage ? <NewsScreen /> : !data ? <View style={[layout.center, { padding: 24, gap: 16 }]}>{loading ? <ClubLoading label="Carregando sua área…" /> : <><Text style={{ color: colors.danger, textAlign: 'center' }}>{error}</Text><Button label="Tentar novamente" onPress={() => void refresh()} /></>}</View> : paymentPage === 'membership' ? <MembershipScreen onBack={() => { setPaymentPage(null); void refresh(); }} /> : paymentPage === 'security' ? <SecurityScreen onBack={() => setPaymentPage(null)} /> : paymentPage === 'tickets' ? <TicketsScreen initialSection={ticketSection} onBack={() => setPaymentPage(null)} /> : paymentPage === 'cashback' ? <CashbackScreen key={initialQr || 'wallet'} initialQr={initialQr} onBack={() => setPaymentPage(null)} /> : paymentPage === 'merchant' ? <MerchantScreen onBack={() => setPaymentPage(null)} onOpenSale={openSale} /> : school ? <SchoolScreen onBack={() => setSchool(false)} /> : tab === 'home' ? <HomeScreen onTicket={() => open('Ingressos')} onStadium={() => setStadium(true)} onFeature={open} /> : tab === 'benefits' ? <BenefitsScreen onBack={() => setTab('home')} onRefer={setReferral} onFeature={open} onPartner={setPartner} /> : tab === 'card' ? <CardScreen onPlans={() => open('Seja sócio')} /> : tab === 'shop' ? <ShopScreen onBack={() => setTab('home')} /> : tab === 'fanzone' ? <FanZoneScreen key={fanTab} initialTab={fanTab} onBack={() => setTab(fanBackTab)} onStadium={() => setStadium(true)} onFeature={open} /> : <ProfileScreen onFeature={open} />}</View>
     <ClubTabs active={activeTab} onChange={id => { setTab(id); setSchool(false); setPaymentPage(null); setAdmin(false); }} />
+    <PatinhoAssistant />
     {referral && <ReferralSheet kind={referral} onClose={() => setReferral(null)} />}{feature && <FeatureSheet key={feature} feature={feature} onClose={() => setFeature(null)} onNavigate={open} />}{partner && <PartnerSheet partner={partner} onClose={() => setPartner(null)} />}{stadium && <StadiumModal onClose={() => setStadium(false)} />}
   </View>;
 }

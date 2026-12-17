@@ -10,6 +10,7 @@ import type { Match, Sector, Member, ClubPlan, AdminOverview, AdminTicket } from
 import { Page, Panel, Button } from '../components/ui';
 import { Text } from '../components/Typography';
 import { Sheet } from '../components/Sheet';
+import { PatinhoAssistant } from '../components/PatinhoAssistant';
 import { MatchForm, SectorForm, PlanForm, AdminField, AdminToggle } from '../components/AdminForms';
 import { AdminSelect, AdminDateTimeField, AdminNotice, AdminButton } from '../components/admin/AdminControls';
 import { EmployeePanel } from '../components/EmployeePanel';
@@ -56,7 +57,6 @@ function AdminWorkspace({ onBack }: { onBack?: () => void }) {
   const owner = member?.role === 'OWNER';
   const [security, setSecurity] = useState(false);
   const [tab, setTab] = useState(owner ? 'Repasses' : 'Visão geral');
-  const [openCommission, setOpenCommission] = useState(false);
   const [matchView, setMatchView] = useState<MatchView>('Calendário');
   const sectionViews = tab === 'Partidas' ? matchViews : [];
   const [legacyGateHistory, setLegacyGateHistory] = useState(false);
@@ -118,7 +118,6 @@ function AdminWorkspace({ onBack }: { onBack?: () => void }) {
   if (tab === 'Bilheteria' && !owner) return <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}><TicketCounterScreen onBack={() => setTab('Ingressos')} /></SafeAreaView>;
   if (security) return <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}><SecurityScreen onBack={() => setSecurity(false)} /></SafeAreaView>;
   function select(section: string, view: MatchView = 'Calendário') {
-    setOpenCommission(false);
     setMatchView(view);
     setSelectedPartidaV1Id(undefined);
     setTab(section);
@@ -154,26 +153,45 @@ function AdminWorkspace({ onBack }: { onBack?: () => void }) {
     onDelete: (ticket: AdminTicket) => setSaleAction({ ticket, mode: 'delete' }),
     onCancel: (ticket: AdminTicket) => setSaleAction({ ticket, mode: 'cancel' }),
   };
-  function headerAction() {
-    const actionButton = (label: string, onPress: () => void) => <AdminAction primary label={label} icon={Plus} disabled={busy} onPress={onPress} />;
-    if (tab === 'Visão geral') return <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-      {actionButton('Cadastrar partida', createPartida)}
-      <AdminAction label="Emitir ingresso manual" disabled={busy} onPress={() => issueTicket()} />
-    </View>;
-    if (tab === 'Planos') return actionButton('Criar plano', () => setPlanEdit(null));
-    if (tab === 'Ingressos') return actionButton('Emitir ingresso manual', () => issueTicket(selectedPartidaV1Id));
-    if (tab !== 'Partidas') return;
+  const actionButton = (label: string, onPress: () => void) => <AdminAction primary label={label} icon={Plus} disabled={busy} onPress={onPress} />;
+  const createPlan = actionButton('Criar plano', () => setPlanEdit(null));
+  const planGrid = <AdminPlanGrid plans={plans} busy={busy} onEdit={setPlanEdit} />;
+  function matchHeaderAction() {
     switch (matchView) {
       case 'Estádios': return actionButton('Cadastrar estádio', () => setEstadioCreateOpen(true));
       case 'Templates de setores': return actionButton('Criar template de setores', () => setTemplateCreateOpen(true));
       case 'Templates de venda': return actionButton('Criar template de venda', () => setTemplateVendaCreateOpen(true));
-      default: return actionButton('Cadastrar partida', createPartida);
+      default: return actionButton('Cadastrar partida', () => setPartidaV1CreateOpen(true));
     }
   }
-  return <AdminLayout onCreateMatch={createPartida} onIssueTicket={() => issueTicket()} subpages={sectionViews} currentSubpage={matchView} onSubpage={page => select('Partidas', page as MatchView)} active={tab} onSelect={select} onBack={onBack} onSecurity={() => setSecurity(true)} onSignOut={() => void perform(signOut, false)} refreshing={loading} onRefresh={() => void refresh()} busy={busy} action={headerAction()}>
+  function matchPanel() {
+    const shared = { token: token!, busy, onBusy: setBusy, onNotice: setNotice, onError: setError };
+    switch (matchView) {
+      case 'Estádios':
+        return <EstadiosIngressoV1Panel {...shared} createOpen={estadioCreateOpen} onConsumeCreate={() => setEstadioCreateOpen(false)} />;
+      case 'Templates de setores':
+        return <TemplatesSetorIngressoV1Panel {...shared} createOpen={templateCreateOpen} onConsumeCreate={() => setTemplateCreateOpen(false)} />;
+      case 'Templates de venda':
+        return <TemplatesVendaIngressoV1Panel {...shared} createOpen={templateVendaCreateOpen} onConsumeCreate={() => setTemplateVendaCreateOpen(false)} />;
+      default:
+        return <PartidasIngressoV1Panel {...shared} appMatches={matches} onAppGate={setAppGate} onEditApp={match => setLegacyId(match.id)}
+          onSaved={() => void refresh()} refreshKey={reportRefresh} createOpen={partidaV1CreateOpen}
+          onConsumeCreate={() => setPartidaV1CreateOpen(false)} onOpenIngressos={tab === 'Partidas' ? issueTicket : undefined} />;
+    }
+  }
+  function headerAction() {
+    if (tab === 'Visão geral') return <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+      {actionButton('Cadastrar partida', createPartida)}
+      <AdminAction label="Emitir ingresso manual" disabled={busy} onPress={() => issueTicket()} />
+    </View>;
+    if (tab === 'Planos') return createPlan;
+    if (tab === 'Ingressos') return actionButton('Emitir ingresso manual', () => issueTicket(selectedPartidaV1Id));
+    if (tab === 'Partidas') return matchHeaderAction();
+  }
+  return <View style={{ flex: 1 }}><AdminLayout onCreateMatch={createPartida} onIssueTicket={() => issueTicket()} subpages={sectionViews} currentSubpage={matchView} onSubpage={page => select('Partidas', page as MatchView)} active={tab} onSelect={select} onBack={onBack} onSecurity={() => setSecurity(true)} onSignOut={() => void perform(signOut, false)} refreshing={loading} onRefresh={() => void refresh()} busy={busy} action={headerAction()}>
     {!!error && <Panel style={{ borderColor: colors.danger, borderRadius: 12, padding: 16 }}><Text accessibilityRole="alert" style={{ color: colors.danger, fontSize: 13 }}>{error}</Text></Panel>}
     {!!notice && <Text accessibilityRole="alert" style={{ color: colors.primary, fontSize: 13 }}>{notice}</Text>}
-    {!['Financeiro', 'Repasses'].includes(tab) && <AdminPayoutAlert refreshKey={reportRefresh} onOpen={()=>select('Repasses')}/>}
+    {!['Financeiro', 'Repasses', 'Configurações'].includes(tab) && <AdminPayoutAlert refreshKey={reportRefresh} onOpen={()=>select('Repasses')}/>}
     {sectionViews.length > 0 && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
       {sectionViews.map(view => <AdminButton key={view} label={view} primary={matchView === view} disabled={busy} onPress={() => select('Partidas', view)} />)}
     </View>}
@@ -181,22 +199,32 @@ function AdminWorkspace({ onBack }: { onBack?: () => void }) {
     {legacyMatch && !matchEdit && !sectorEdit && <Sheet visible title="Partida do app" onClose={() => setLegacyId('')}><AdminMatchGrid matches={[legacyMatch]} busy={busy} loading={loading} onEdit={setMatchEdit} onSector={(match, sector) => setSectorEdit({ match, sector })} onCreateSector={(match) => setSectorEdit({ match, sector: null })} onToggle={(match, field) => void perform(() => adminApi.updateMatch(token!, { id: match.id, [field]: !match[field] }))} onOpenGate={setAppGate} /></Sheet>}
     {tab === 'Relatórios' && <AdminSalesReport matches={matches} refreshKey={reportRefresh} busy={busy} {...appActions} />}
     {tab === 'Torcedores' && <AdminAccountsPanel onEdit={setAccountEdit} users={users} search={search} onSearchChange={setSearch} onSearch={() => void refresh()} loading={loading} busy={busy} currentUserId={member.id} onRecovery={(user) => void perform(async () => { await recoveryApi.forUser(token!, user.id); setNotice('Se a conta estiver ativa, o link será enviado para o email cadastrado.'); }, false)} onMembership={openMembership} onAccount={(user) => void perform(() => adminApi.account(token!, user.id, !user.active))} />}
-    {tab === 'Planos' && <><AdminPlanGrid plans={plans} busy={busy} onEdit={setPlanEdit} /><MembershipCardCheck /></>}
+    {tab === 'Planos' && <>{planGrid}<MembershipCardCheck /></>}
     {tab === 'Funcionários' && <EmployeePanel matches={matches} desktop={desktop} />}
     {tab === 'Auditoria' && <AdminAuditPanel refreshKey={reportRefresh} />}
     {tab === 'Histórico de portaria' && <View style={{ gap: 18 }}><AdminButton label={legacyGateHistory ? 'Voltar ao histórico V1' : 'Ingressos do app · histórico'} onPress={() => setLegacyGateHistory(!legacyGateHistory)} />{legacyGateHistory ? <AdminGateHistory matches={matches} refreshKey={reportRefresh} /> : <GateV1History refreshKey={reportRefresh} />}</View>}
     {tab === 'Pagamentos' && <AdminPaymentsPanel refreshKey={reportRefresh} />}
     {tab === 'Loja' && <AdminShopPanel refreshKey={reportRefresh} onPayments={() => select('Pagamentos')} />}
     {tab === 'Notícias' && token && <AdminNewsPanel token={token} refreshKey={reportRefresh} />}
-    {tab === 'Financeiro' && <AdminFinancePanel refreshKey={reportRefresh} openSettings={openCommission} onOpenWithdrawals={() => select('Repasses')} />}
+    {tab === 'Financeiro' && <AdminFinancePanel refreshKey={reportRefresh} onOpenWithdrawals={() => select('Repasses')} />}
     {tab === 'Repasses' && <AdminWithdrawalsPanel refreshKey={reportRefresh} />}
     {tab === 'Parceiros' && <AdminPartnersPanel refreshKey={reportRefresh} />}
-    {tab === 'Configurações' && <AdminSettingsPanel refreshKey={reportRefresh} onSelect={select} onOpenCommission={() => { select('Financeiro'); setOpenCommission(true); }} />}
+    {tab === 'Configurações' && <AdminSettingsPanel refreshKey={reportRefresh}
+      matchSettings={<View style={{ gap: 16 }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+          {matchViews.map(view => <AdminButton key={view} label={view === 'Calendário' ? 'Partidas e lotes' : view}
+            primary={matchView === view} disabled={busy} onPress={() => setMatchView(view)} />)}
+          <View style={{ marginStart: 'auto' }}>{matchHeaderAction()}</View>
+        </View>
+        {matchPanel()}
+      </View>}
+      planSettings={<View style={{ gap: 16 }}>
+        <View style={{ alignItems: 'flex-start' }}>{createPlan}</View>
+        {planGrid}
+      </View>}
+    />}
     {tab === 'Email e acesso' && <AdminEmailPanel refreshKey={reportRefresh} users={users} />}
-    {tab === 'Partidas' && matchView === 'Estádios' && <EstadiosIngressoV1Panel token={token!} busy={busy} onBusy={setBusy} onNotice={setNotice} onError={setError} createOpen={estadioCreateOpen} onConsumeCreate={() => setEstadioCreateOpen(false)} />}
-    {tab === 'Partidas' && matchView === 'Templates de setores' && <TemplatesSetorIngressoV1Panel token={token!} busy={busy} onBusy={setBusy} onNotice={setNotice} onError={setError} createOpen={templateCreateOpen} onConsumeCreate={() => setTemplateCreateOpen(false)} />}
-    {tab === 'Partidas' && matchView === 'Templates de venda' && <TemplatesVendaIngressoV1Panel token={token!} busy={busy} onBusy={setBusy} onNotice={setNotice} onError={setError} createOpen={templateVendaCreateOpen} onConsumeCreate={() => setTemplateVendaCreateOpen(false)} />}
-    {tab === 'Partidas' && matchView === 'Calendário' && <PartidasIngressoV1Panel appMatches={matches} onAppGate={setAppGate} onEditApp={match => setLegacyId(match.id)} onSaved={() => void refresh()} refreshKey={reportRefresh} token={token!} busy={busy} onBusy={setBusy} onNotice={setNotice} onError={setError} createOpen={partidaV1CreateOpen} onConsumeCreate={() => setPartidaV1CreateOpen(false)} onOpenIngressos={issueTicket} />}
+    {tab === 'Partidas' && matchPanel()}
     {tab === 'Ingressos' && <IngressosEmitidosV1Panel appMatches={matches} appActions={appActions} refreshKey={reportRefresh} token={token!} busy={busy} onBusy={setBusy} onNotice={setNotice} onError={setError} createOpen={ingressoV1CreateOpen} onConsumeCreate={() => setIngressoV1CreateOpen(false)} initialPartidaId={selectedPartidaV1Id} />}
     {tab === 'Portaria' && <PortariaIngressoV1Panel />}
     {accountEdit && <AdminAccountForm userId={accountEdit.id} onClose={() => setAccountEdit(null)} onSaved={async (signedOut) => { setAccountEdit(null); setNotice('Conta atualizada.'); if (!signedOut) await refresh(); }} />}
@@ -206,5 +234,7 @@ function AdminWorkspace({ onBack }: { onBack?: () => void }) {
     {saleAction && <AdminSaleForm ticket={saleAction.ticket} mode={saleAction.mode} onClose={() => setSaleAction(null)} onSaved={async () => { const mode = saleAction.mode; setSaleAction(null); setNotice(mode === 'edit' ? 'Venda atualizada.' : mode === 'delete' ? 'Venda excluída. A ação foi registrada na auditoria.' : 'Reserva cancelada.'); await refresh(); }} />}
     {payment && <Sheet visible title="Confirmar recebimento" onClose={busy ? () => {} : () => setPayment(null)}><Text style={{ color: colors.text }}>{payment.user.name} · {money(payment.priceCents)}</Text><Text style={{ color: colors.muted, fontSize: 14 }}>Confirme somente depois de conferir o recebimento na conta ou no caixa do clube. Isso emite o ingresso e registra seu nome na auditoria.</Text><AdminSelect label="Como recebeu o pagamento?" value={receivedVia} disabled={busy} onChange={v => setReceivedVia(v as typeof receivedVia)} options={[{ value: 'ONLINE', label: 'Pagamento online da reserva' }, { value: 'COUNTER_CASH', label: 'Dinheiro em mãos' }, { value: 'COUNTER_CARD', label: 'Cartão na bilheteria' }, { value: 'COUNTER_PIX', label: 'Pix na bilheteria' }]} /><AdminField label="Valor recebido" prefix="R$" value={received} onChange={setReceived} numeric /><AdminField label="Taxa efetivamente paga neste recebimento" prefix="R$" value={gatewayFee} onChange={setGatewayFee} numeric hint="Deixe zero para recebimento sem tarifa. Essa taxa será descontada antes da divisão configurada." /><AdminField label="Referência única do recibo ou transação" value={reference} onChange={setReference} /><AdminToggle label="Conferi o recebimento deste pagamento" value={verified} onChange={setVerified} />{!!error && <Text style={{ color: colors.danger }}>{error}</Text>}<Button label="Confirmar pagamento e emitir ingresso" loading={busy} disabled={!verified || !receivedVia} onPress={() => void perform(async () => { if (!receivedVia) return; await adminApi.confirm(token!, payment.id, parseAmount(received, true), reference.trim(), parseAmount(gatewayFee, true), receivedVia); setPayment(null); setNotice('Pagamento registrado e ingresso emitido.'); })} /></Sheet>}
     {associate && <Sheet visible title={`Associação · ${associate.name}`} onClose={busy ? () => {} : () => setAssociate(null)}><AdminSelect label="Plano" value={planId} onChange={setPlanId} disabled={busy} options={plans.map((plan) => ({ value: plan.id, label: plan.name, description: money(plan.priceCents) + ` / ${plan.durationDays || 30} dias` }))} /><AdminDateTimeField label="Validade da associação" value={validUntil} onChange={setValidUntil} disabled={busy} /><AdminSelect label="Situação" value={membershipStatus} onChange={(value) => setMembershipStatus(value as typeof membershipStatus)} options={[{ value: 'ACTIVE', label: 'Ativa' }, { value: 'PENDING', label: 'Pendente' }, { value: 'EXPIRED', label: 'Expirada' }]} />{!!error && <Text style={{ color: colors.danger }}>{error}</Text>}<Button label="Salvar associação" loading={busy} disabled={!planId} onPress={() => void perform(async () => { await adminApi.membership(token!, { userId: associate.id, planId, status: membershipStatus, validUntil: parseClubDate(validUntil) }); setAssociate(null); })} /></Sheet>}
-  </AdminLayout>;
+  </AdminLayout>
+    {token && <PatinhoAssistant admin={{ token, onSaved: () => setReportRefresh(value => value + 1) }} />}
+  </View>;
 }

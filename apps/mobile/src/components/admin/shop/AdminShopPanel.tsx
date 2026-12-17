@@ -19,9 +19,21 @@ import { ShopProductForm } from './ShopProductForm';
 import { ShopSettingsPanel } from './ShopSettingsPanel';
 import { ShopOrdersPanel } from './ShopOrdersPanel';
 import { useShopAction } from './useShopAction';
-export function AdminShopPanel({ refreshKey, onPayments }: { refreshKey: number; onPayments: () => void }) {
-  const [tab, setTab] = useState('Produtos');
-  return <View style={{ gap: 24 }}><View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{['Produtos','Pedidos','Estoque','Frete','Configurações'].map((name) => <AdminButton key={name} label={name} primary={name === tab} onPress={() => setTab(name)} />)}</View>{tab === 'Produtos' ? <ProductsPanel refreshKey={refreshKey} /> : tab === 'Pedidos' ? <ShopOrdersPanel refreshKey={refreshKey} onPayments={onPayments} /> : tab === 'Estoque' ? <StockPanel refreshKey={refreshKey} /> : <ShopSettingsPanel key={tab} shipping={tab === 'Frete'} refreshKey={refreshKey} />}</View>;
+const shopTabs = ['Produtos', 'Pedidos', 'Estoque', 'Frete', 'Configurações'] as const;
+const shopSettingsLabels = { Frete: 'Frete e retirada', Configurações: 'Configurações da loja' };
+
+export function AdminShopPanel({ refreshKey, onPayments }: { refreshKey: number; onPayments?: () => void }) {
+  const [tab, setTab] = useState<typeof shopTabs[number]>('Produtos');
+  const tabs = onPayments ? shopTabs : shopTabs.filter(name => name !== 'Pedidos');
+  return <View style={{ gap: 20 }}>
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+      {tabs.map(name => <AdminButton key={name} label={!onPayments && (name === 'Frete' || name === 'Configurações') ? shopSettingsLabels[name] : name} primary={name === tab} onPress={() => setTab(name)} />)}
+    </View>
+    {tab === 'Produtos' && <ProductsPanel refreshKey={refreshKey} />}
+    {tab === 'Pedidos' && onPayments && <ShopOrdersPanel refreshKey={refreshKey} onPayments={onPayments} />}
+    {tab === 'Estoque' && <StockPanel refreshKey={refreshKey} />}
+    {(tab === 'Frete' || tab === 'Configurações') && <ShopSettingsPanel key={tab} shipping={tab === 'Frete'} refreshKey={refreshKey} />}
+  </View>;
 }
 function ProductsPanel({ refreshKey }: { refreshKey: number }) {
   const { token } = useSession(), { colors } = useTheme(), desktop = useDesktopAdmin();

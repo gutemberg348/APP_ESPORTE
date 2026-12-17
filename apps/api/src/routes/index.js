@@ -5,6 +5,7 @@ import { shopImageController } from '../controllers/shop-image.controller.js';
 import { settingsController } from '../controllers/settings.controller.js';
 import { pagBankController } from '../controllers/pagbank.controller.js';
 import { newsController } from '../controllers/news.controller.js';
+import { patinhoController } from '../controllers/patinho.controller.js';
 import { authController } from '../controllers/auth.controller.js';
 import { privacyPolicy } from '../controllers/privacy.controller.js';
 import { socialAuthController } from '../controllers/social-auth.controller.js';
@@ -24,6 +25,13 @@ import { ingressoV1Controller } from '../controllers/ingresso-v1.controller.js';
 import { ticketCounterController as counter } from '../controllers/ticket-counter.controller.js';
 import { authorizeStaffCatalog } from '../http/staff-catalog-events.js';
 export const routes = [
+  { method: 'GET', path: '/v1/assistant', handler: patinhoController.status },
+  { method: 'POST', path: '/v1/assistant', handler: patinhoController.guide, bodyLimit: 65536 },
+  { method: 'POST', path: '/v1/admin/assistant', handler: patinhoController.admin, private: true, admin: true, bodyLimit: 65536 },
+  { method: 'POST', path: '/v1/admin/assistant/article', handler: patinhoController.article, private: true, admin: true },
+  { method: 'POST', path: '/v1/admin/assistant/cover', handler: patinhoController.cover, private: true, admin: true },
+  { method: 'GET', path: '/v1/admin/assistant/cover', handler: patinhoController.coverStatus, private: true, admin: true },
+  { method: 'GET', path: '/v1/admin/assistant/ticket-report', handler: patinhoController.report, private: true, admin: true },
   { method: 'GET', path: '/v1/news', handler: newsController.list },
   { method: 'GET', path: '/v1/news/:id', handler: newsController.read },
   { method: 'GET', path: '/v1/admin/news', handler: newsController.adminList, private: true, admin: true },

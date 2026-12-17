@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { Pressable, useWindowDimensions, View } from 'react-native';
+import { Building2, ChevronDown, CirclePercent, CreditCard, Settings2, ShoppingBag, Ticket, Users } from 'lucide-react-native';
 import type { BusinessSettings, AdminReward } from '@nacional/shared/settings';
 import { clubChannelUrl } from '@nacional/shared/club-channel';
 import { club } from '../../config/club';
@@ -12,6 +13,20 @@ import { Sheet } from '../Sheet';
 import { AdminButton, AdminField, AdminFormGrid, AdminNotice, AdminSection, AdminSelect, AdminToggle } from './AdminControls';
 import { useShopAction } from './shop/useShopAction';
 import { AdminPagBankPanel } from './AdminPagBankPanel';
+import { AdminFinanceSettings } from './AdminFinancePanel';
+import { AdminPartnersPanel } from './AdminPartnersPanel';
+import { AdminShopPanel } from './shop/AdminShopPanel';
+
+const sections = [
+  { id: 'general', title: 'Geral', description: 'Prazos, canais do clube e recompensas', icon: Settings2 },
+  { id: 'commission', title: 'Comissão por venda', description: 'Percentuais, valores fixos e taxas', icon: CirclePercent },
+  { id: 'pagbank', title: 'PagBank', description: 'Credenciais e conta do clube', icon: CreditCard },
+  { id: 'shop', title: 'Loja', description: 'Produtos, estoque, frete e retirada', icon: ShoppingBag },
+  { id: 'tickets', title: 'Ingressos e setores', description: 'Preços, lotes, estádios e capacidade', icon: Ticket },
+  { id: 'plans', title: 'Planos de sócio', description: 'Mensalidades, descontos e benefícios', icon: Users },
+  { id: 'partners', title: 'Parceiros', description: 'Cashback, comissão e recebedores', icon: Building2 },
+] as const;
+type SettingsSection = typeof sections[number]['id'];
 
 const fields = [
   ['membershipPaymentMinutes', 'Pagamento da associação (minutos)', 1, 1440],
@@ -26,7 +41,45 @@ function integer(value: string, min: number, max: number, label: string) {
   if (!/^\d+$/.test(value) || Number(value) < min || Number(value) > max) throw new Error(`${label}: informe um inteiro entre ${min} e ${max}.`);
   return Number(value);
 }
-export function AdminSettingsPanel({ refreshKey, onSelect, onOpenCommission }: { refreshKey: number; onSelect: (section: string) => void; onOpenCommission: () => void }) {
+export function AdminSettingsPanel({ refreshKey, matchSettings, planSettings }: {
+  refreshKey: number;
+  matchSettings: React.ReactNode;
+  planSettings: React.ReactNode;
+}) {
+  const { token } = useSession();
+  const { colors } = useTheme();
+  const { width } = useWindowDimensions();
+  const [section, setSection] = useState<SettingsSection>('general');
+
+  return <View style={{ gap: 20 }}>
+    <Panel style={{ gap: 14 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+        {sections.map(({ id, title, description, icon: Icon }) => {
+          const active = id === section;
+          return <Pressable key={id} accessibilityRole="button" accessibilityLabel={title} aria-expanded={active}
+            onPress={() => setSection(id)}
+            style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, flexBasis: width < 600 ? '45%' : 220, flexGrow: 1, flexShrink: 1, minWidth: 0, minHeight: 66, padding: 12, borderWidth: 1, borderRadius: 8, borderColor: active ? colors.primary : colors.border, backgroundColor: active ? colors.primarySoft : pressed ? colors.soft : colors.surface })}>
+            <Icon size={18} color={active ? colors.primary : colors.muted} />
+            <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+              <Text style={{ color: colors.text, fontSize: 14, fontWeight: '600' }}>{title}</Text>
+              <Text style={{ color: colors.muted, fontSize: 12, lineHeight: 17 }}>{description}</Text>
+            </View>
+            {width >= 600 && <ChevronDown size={16} color={active ? colors.primary : colors.subtle} style={{ transform: [{ rotate: active ? '180deg' : '0deg' }] }} />}
+          </Pressable>;
+        })}
+      </View>
+    </Panel>
+    {section === 'general' && <GeneralSettingsPanel refreshKey={refreshKey} />}
+    {section === 'commission' && <AdminFinanceSettings refreshKey={refreshKey} />}
+    {section === 'pagbank' && token && <AdminPagBankPanel token={token} refreshKey={refreshKey} />}
+    {section === 'shop' && <AdminShopPanel refreshKey={refreshKey} />}
+    {section === 'tickets' && matchSettings}
+    {section === 'plans' && planSettings}
+    {section === 'partners' && <AdminPartnersPanel refreshKey={refreshKey} />}
+  </View>;
+}
+
+function GeneralSettingsPanel({ refreshKey }: { refreshKey: number }) {
   const { token } = useSession(), { colors } = useTheme();
   const [settings, setSettings] = useState<BusinessSettings | null>(null), [rewards, setRewards] = useState<AdminReward[]>([]), [edit, setEdit] = useState<AdminReward | null | undefined>(), [notice, setNotice] = useState('');
   const { busy, error, run } = useShopAction();
@@ -35,16 +88,6 @@ export function AdminSettingsPanel({ refreshKey, onSelect, onOpenCommission }: {
   return <View style={{ gap: 22 }}>
     {!!error && <AdminNotice tone="error">{error}</AdminNotice>}{!!notice && <AdminNotice>{notice}</AdminNotice>}
     <AdminNotice>Alterações valem para novas operações. Pedidos, taxas já conciliadas, prazos de reservas existentes e resgates anteriores mantêm os valores registrados.</AdminNotice>
-    <Panel><AdminSection title="Valores e percentuais" description="Cada valor é mantido no seu cadastro, sem repetir a configuração em outras telas.">
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-      <AdminButton label="Comissão por venda" onPress={onOpenCommission} />
-      {[
-        ['Loja', 'Produtos, estoque, frete e retirada'],
-        ['Partidas', 'Preços de ingressos e capacidade por setor'], ['Planos', 'Mensalidades e descontos'], ['Parceiros', 'Cashback, comissão e recebedores'],
-      ].map(([section, label]) => <AdminButton key={section} label={label!} onPress={() => onSelect(section!)} />)}</View>
-      <Text style={{ color: colors.muted, fontSize: 12 }}>Em Financeiro → Configurações, a taxa estimada serve para previsão. Quando o gateway informa a tarifa efetiva, ela é usada na conciliação.</Text>
-    </AdminSection></Panel>
-    {token && <AdminPagBankPanel token={token} refreshKey={refreshKey} />}
     {settings ? <SettingsForm key={`${settings.version}:${settings.updatedAt}`} settings={settings} onSaved={async () => { await load(); setNotice('Configurações salvas.'); }} /> : <Text style={{ color: colors.muted }}>Carregando configurações…</Text>}
     <Panel><AdminSection title="Recompensas de pontos" description="Cadastre experiências, custo em pontos, vagas disponíveis e disponibilidade no app.">
       <AdminButton label="Cadastrar recompensa" primary disabled={busy} onPress={() => setEdit(null)} />

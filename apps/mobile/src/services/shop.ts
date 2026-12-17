@@ -18,7 +18,7 @@ export const shopAdminApi = {
   settings: (token: string) => request<ShopSettings>('/admin/shop/settings', { token }),
   saveSettings: (token: string, body: ShopSettingsInput) => request<ShopSettings>('/admin/shop/settings', { token, method: 'PUT', body }),
   products: (token: string, filters: Record<string, string> = {}) => request<ProductPage>(`/admin/shop/products?${qs({ limit: '25', ...filters })}`, { token }),
-  saveProduct: (token: string, body: ProductInput & { id?: string; version?: number }) => request<Product>('/admin/shop/products', { token, method: body.id ? 'PATCH' : 'POST', body }),
+  saveProduct: (token: string, body: ProductInput & { id?: string; version?: number; creationKey?: string }) => request<Product>('/admin/shop/products', { token, method: body.id ? 'PATCH' : 'POST', body }),
   archive: (token: string, id: string, version: number, reason: string) => request('/admin/shop/products', { token, method: 'DELETE', body: { id, version, reason } }),
   stock: (token: string, filters: Record<string, string> = {}) => request<ShopPage<StockVariant>>(`/admin/shop/stock?${qs({ limit: '25', ...filters })}`, { token }),
   adjustStock: (token: string, body: { variantId: string; version: number; quantity: number; reason: string; requestKey: string }) => request('/admin/shop/stock', { token, method: 'POST', body }),

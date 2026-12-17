@@ -1,0 +1,19 @@
+# Esporte Clube de Patos
+
+O aplicativo Sócio Esporte reúne os serviços do Esporte Clube de Patos, de Patos, na Paraíba. O clube é conhecido como Patinho Terror. A área Fan Zone chama seus pontos de Pontos Zezito.
+
+## Ingressos
+
+Entre no app e abra a Central de Ingressos pela tela Início. Escolha a partida publicada, o setor, os ingressos e as opções exibidas no pedido. Conclua o pagamento no próprio app. O código de entrada fica em Meus ingressos após a emissão. Apresente o QR ou código de barras exibido no ingresso na portaria. Preços, disponibilidade e horários valem conforme aparecem na partida e no pedido.
+
+## Planos de sócio e carteira
+
+Em Seja sócio ou Meu plano, confira os planos publicados, o período, os valores e os benefícios descritos pelo clube. Em Carteira, confira a carteirinha do sócio. O acesso a cada benefício depende do plano e das regras vigentes no app.
+
+## Loja e notícias
+
+Em Loja, escolha o produto e a variação, ajuste a quantidade e confira as opções de entrega ou retirada disponíveis ao fechar o pedido. O valor do frete é confirmado na finalização da compra. Em Notícias, abra a matéria completa pelo botão Ver mais.
+
+## Conta e pagamentos
+
+Use Esqueci minha senha na tela de login para recuperar o acesso. Para excluir sua conta, acesse Perfil → Segurança. Para pagamentos pendentes, confira o status na própria compra. Nunca peça senha, CPF, cartão, QR Pix ou credenciais no chat.

@@ -413,6 +413,8 @@ export const ingressosV1QuerySchema = z
 
 export const ingressoV1EmitirSchema = z
   .object({
+    creationKey: z.uuid().optional(),
+    expectedPriceCents: z.number().int().min(0).max(2147483647).optional(),
     metodoBalcao: z.enum(['CASH', 'CARD', 'PIX']).optional(),
     partidaId: z.uuid(),
     alocacaoId: z.uuid(),

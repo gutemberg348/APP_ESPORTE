@@ -3,6 +3,7 @@ import { db } from '../config/database.js';
 import { env } from '../config/env.js';
 import { serializable } from '../lib/business-rules.js';
 import { AppError } from '../lib/errors.js';
+import { createReplay } from '../lib/create-replay.js';
 
 const pageSize = 10;
 const adminPageSize = 20;
@@ -46,7 +47,7 @@ const fields = z.object({
 });
 const hasCover = data => !data.published || Boolean(data.imageUrl || data.videoUrl);
 const coverError = { message: 'Adicione uma foto ou um vídeo de capa para publicar.', path: ['imageUrl'] };
-const createSchema = fields.strict().refine(hasCover, coverError);
+const createSchema = fields.extend({ creationKey: z.uuid().optional() }).strict().refine(hasCover, coverError);
 const updateSchema = fields.extend({ version: z.number().int().positive() }).strict().refine(hasCover, coverError);
 const preview = { id: true, title: true, summary: true, imageUrl: true, videoUrl: true, publishedAt: true };
 const article = { ...preview, body: true, contentBlocks: true };
@@ -58,9 +59,14 @@ export function createNewsController(client, tenantSlug) {
   const publicWhere = () => ({ tenantSlug, publishedAt: { lte: new Date() } });
 
   async function save(user, input, id) {
-    const { published, version, contentBlocks: blocks, ...data } = (id ? updateSchema : createSchema).parse(input);
+    const { published, version, contentBlocks: blocks, creationKey, ...data } = (id ? updateSchema : createSchema).parse(input);
+    const action = id ? 'NEWS_UPDATED' : 'NEWS_CREATED';
+    const replay = createReplay(creationKey, user.id, action, { ...data, blocks, published });
+    const readCreated = (tx, previousId) => tx.newsArticle.findFirstOrThrow({ where: { id: previousId, tenantSlug }, select: adminArticle });
     if (blocks?.length) data.body = plainText(blocks);
     return serializable(client, async tx => {
+      const previousId = await replay?.find(tx);
+      if (previousId) return readCreated(tx, previousId);
       const before = id ? await tx.newsArticle.findFirst({ where: { id, tenantSlug }, select: { publishedAt: true, body: true } }) : null;
       if (id && !before) throw notFound();
       const publishedAt = published ? before?.publishedAt || new Date() : null;
@@ -74,8 +80,15 @@ export function createNewsController(client, tenantSlug) {
       } else {
         saved = await tx.newsArticle.create({ data: { ...values, tenantSlug }, select: adminArticle });
       }
-      await tx.auditLog.create({ data: { actorId: user.id, action: id ? 'NEWS_UPDATED' : 'NEWS_CREATED', entityId: saved.id, details: { title: saved.title, published } } });
+      const details = { title: saved.title, published };
+      await tx.auditLog.create({ data: replay?.log(saved.id, details) ?? { actorId: user.id, action, entityId: saved.id, details } });
       return saved;
+    }).catch(async error => {
+      if (error.code === 'P2002' && replay) {
+        const previousId = await replay.find(client);
+        if (previousId) return readCreated(client, previousId);
+      }
+      throw error;
     });
   }
 

@@ -6,8 +6,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeProvider';
 import { AdminButton } from './admin/AdminControls';
 import { AdminModalBackdrop, useAdminModalBackdrop } from './admin/AdminModalBackdrop';
-export function Sheet({ visible, title, description, onClose, children, footer, closeDisabled = false, centered = false, editor = false }: React.PropsWithChildren<{
+export function Sheet({ visible, title, description, onClose, children, footer, closeDisabled = false, centered = false, editor = false, scrollRef, onContentSizeChange }: React.PropsWithChildren<{
   visible: boolean; title: string; description?: string; onClose: () => void; footer?: React.ReactNode; closeDisabled?: boolean; centered?: boolean; editor?: boolean;
+  scrollRef?: React.Ref<React.ComponentRef<typeof ScrollView>>; onContentSizeChange?: (width: number, height: number) => void;
 }>) {
   const { colors, variant, isDark } = useTheme();
   const adminBackdrop = useAdminModalBackdrop();
@@ -30,7 +31,7 @@ export function Sheet({ visible, title, description, onClose, children, footer, 
           </View>
           <AdminButton label="Fechar janela" icon={X} iconOnly variant="ghost" disabled={closeDisabled} onPress={close} />
         </View>
-        <ScrollView style={[editorStyles.scroll, Platform.OS === 'web' && { colorScheme: isDark ? 'dark' : 'light' } as object]}
+        <ScrollView ref={scrollRef} onContentSizeChange={onContentSizeChange} style={[editorStyles.scroll, Platform.OS === 'web' && { colorScheme: isDark ? 'dark' : 'light' } as object]}
           contentContainerStyle={editorStyles.content} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
           {children}
         </ScrollView>
@@ -43,7 +44,7 @@ export function Sheet({ visible, title, description, onClose, children, footer, 
       <Pressable onPress={close} disabled={closeDisabled} accessibilityLabel="Fechar janela" style={[StyleSheet.absoluteFill, { backgroundColor: variant === 'admin' ? '#11111155' : '#000a' }]} />
       <View accessibilityViewIsModal style={{ width: '100%', maxWidth: centered ? 620 : desktop ? 720 : 640, alignSelf: 'center', backgroundColor: variant === 'admin' ? colors.surface : colors.background, borderColor: colors.border, borderWidth: 1, borderRadius: dialog ? radius : undefined, borderTopLeftRadius: dialog || variant === 'admin' ? radius : 32, borderTopRightRadius: dialog || variant === 'admin' ? radius : 32, padding: desktop ? 24 : variant === 'admin' ? 16 : 24, paddingBottom: centered ? 18 : Math.max(insets.bottom, variant === 'admin' ? 16 : 24), maxHeight: dialog ? '90%' : variant === 'admin' ? '92%' : '88%' }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: variant === 'admin' ? 14 : 20, paddingBottom: variant === 'admin' ? 16 : 0, borderBottomWidth: variant === 'admin' ? 1 : 0, borderColor: colors.border }}><Text accessibilityRole="header" style={{ fontSize: variant === 'admin' ? 19 : 22, lineHeight: 28, fontWeight: variant === 'admin' ? '600' : '700', color: colors.text, flex: 1 }}>{title}</Text>{variant === 'admin' ? <AdminButton label="Fechar janela" icon={X} iconOnly variant="ghost" disabled={closeDisabled} onPress={close} /> : <Pressable onPress={close} disabled={closeDisabled} accessibilityRole="button" accessibilityLabel="Fechar" hitSlop={12}><X color={colors.muted} size={24} /></Pressable>}</View>
-        <ScrollView style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled" nestedScrollEnabled showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 16 }}>{children}</ScrollView>
+        <ScrollView ref={scrollRef} onContentSizeChange={onContentSizeChange} style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled" nestedScrollEnabled showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 16 }}>{children}</ScrollView>
         {footer && <View style={{ flexShrink: 0, marginTop: 16 }}>{footer}</View>}
       </View>
     </KeyboardAvoidingView>
