@@ -19,7 +19,7 @@
     },
     "android": {
       "package": "vl.esporte",
-      "versionCode": 2,
+      "versionCode": 3,
       "softwareKeyboardLayoutMode": "resize"
     },
     "web": {

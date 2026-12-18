@@ -52,6 +52,31 @@ test('the administration recognizes a workflow and drafts only the supplied fact
   await assert.rejects(service.chat({ ...requestBody, role: 'OWNER' }, true), { name: 'ZodError' });
 });
 
+test('product stock uses the configured model to structure natural language and asks for missing details', async () => {
+  const variants = [{ label: 'P', initialStock: 2 }, { label: 'M', initialStock: 5 }];
+  let extracted = { variants, question: null };
+  const service = createPatinhoService({ apiKey: 'fake-key', model: 'gpt-6-luna',
+    fetcher: async (_url, options) => {
+      const body = JSON.parse(options.body);
+      assert.equal(body.model, 'gpt-6-luna');
+      assert.equal(body.text.format.name, 'patinho_product_stock');
+      assert.deepEqual(body.text.format.schema.properties.variants.items.required, ['label', 'initialStock']);
+      assert.match(body.input[0].content, /p tem 2 e m 5/);
+      assert.doesNotMatch(body.input[0].content, /usuario@example\.test/);
+      return completed(extracted);
+    },
+  });
+  const input = { message: 'p tem 2 e m 5 usuario@example.test' };
+  assert.deepEqual(await service.productStock(input), { variants, question: null });
+  extracted = { variants: [variants[0]], question: 'Quantas unidades tem de M? Reenvie a lista completa.' };
+  assert.deepEqual(await service.productStock(input), { variants: [], question: extracted.question });
+  extracted = { variants: [variants[0], { label: 'p', initialStock: 3 }], question: null };
+  assert.match((await service.productStock(input)).question, /cada variação uma vez/);
+  extracted = { variants: [{ label: 'P', initialStock: -1 }], question: null };
+  await assert.rejects(service.productStock(input), { code: 'PATINHO_UNAVAILABLE' });
+  await assert.rejects(service.productStock({ message: ' ' }), { name: 'ZodError' });
+});
+
 test('ordinary members and operational staff cannot use any admin assistant route', async () => {
   const controller = createPatinhoController({ enabled: true, chat: async (_input, admin) => ({ admin }) });
   const assistantRoutes = routes.filter(item => item.path.startsWith('/v1/admin/assistant'));

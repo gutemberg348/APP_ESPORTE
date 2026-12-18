@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { randomUUID } from 'expo-crypto';
 import type { ProductInput } from '@nacional/shared/shop';
 import { SHOP_IMAGE_MAX_BYTES, SHOP_IMAGE_MIME_TYPES } from '@nacional/shared/shop-media';
-import { patinhoApi, type PatinhoAction, type PatinhoTicketReport, type TicketReportPeriod } from '../services/patinho';
+import { patinhoApi, type PatinhoAction, type PatinhoStockVariant, type PatinhoTicketReport, type TicketReportPeriod } from '../services/patinho';
 import { pickUploadFile } from '../services/upload-file';
 import { newsApi } from '../services/news';
 import { shopAdminApi } from '../services/shop';
@@ -15,7 +15,7 @@ type News = {
   title: string; subject: string; summary: string; body: string; imageUrl: string | null; illustrative: boolean;
 };
 type Product = {
-  kind: 'product'; creationKey: string; step: 'name' | 'category' | 'price' | 'variants' | 'package' | 'description' | 'photo' | 'review';
+  kind: 'product'; creationKey: string; step: 'name' | 'category' | 'price' | 'variants' | 'confirm-stock' | 'package' | 'description' | 'photo' | 'review';
   name: string; priceCents: number; variants: ProductInput['variants']; weightGrams: number;
   widthCm: number; heightCm: number; lengthCm: number; description: string; category: string; imageUrl: string | null;
 };
@@ -41,7 +41,8 @@ const productQuestions = {
   name: 'Qual é o nome do produto?',
   category: 'Qual é a categoria? Exemplo: Camisas. Você também pode usar Geral.',
   price: 'Qual é o preço de venda em reais? Exemplo: 89,90.',
-  variants: 'Quais são os tamanhos e quantas unidades tem de cada um? Exemplo: P: 3, M: 5, G: 2. Para um item sem tamanhos, escreva Único: 10.',
+  variants: 'Quais são as variações e quantas unidades tem de cada? Pode escrever “P tem 2 e M tem 5”. Se for tamanho único, diga quantas unidades tem.',
+  'confirm-stock': 'Confira se entendi os tamanhos e as quantidades corretamente.',
   package: 'Qual é o peso da embalagem em gramas e as dimensões em centímetros? Envie na ordem peso, largura, altura e comprimento. Exemplo: 300, 20, 5, 25.',
   description: 'Adicione uma descrição do produto ou pule esta etapa.',
   photo: 'Envie uma foto real do produto ou continue sem foto.',
@@ -62,18 +63,28 @@ function checkedText(value: string, min: number, max: number) {
   return value;
 }
 
-function sizesAndStock(input: string, creationKey: string) {
-  const items = input.split(/[,;\n]/).map(value => value.trim()).filter(Boolean);
-  if (items.length < 1 || items.length > 50) throw new Error('Informe de 1 a 50 variações.');
+function readStockList(input: string): PatinhoStockVariant[] | null {
+  const pairs = input.split(/[,;\n]/).map(value => value.trim()).filter(Boolean);
+  const variants: PatinhoStockVariant[] = [];
+  for (const pair of pairs) {
+    const match = /^([^:]+):\s*(-?\d+)$/.exec(pair);
+    if (!match) return null;
+    variants.push({ label: match[1]!.trim(), initialStock: Number(match[2]) });
+  }
+  return variants.length ? variants : null;
+}
+
+function sizesAndStock(variants: PatinhoStockVariant[], creationKey: string) {
+  if (variants.length < 1 || variants.length > 50) throw new Error('Informe de 1 a 50 variações.');
   const labels = new Set<string>();
-  return items.map((item, index) => {
-    const match = item.match(/^([^:]{1,100}):\s*(\d{1,6})$/);
-    if (!match || Number(match[2]) > 100000) throw new Error('Informe cada tamanho seguido da quantidade. Exemplo: P: 3, M: 5.');
-    const label = checkedText(match[1]!.trim(), 1, 100);
+  return variants.map(({ label: name, initialStock }, index) => {
+    const label = checkedText(name.trim(), 1, 100);
+    if (!Number.isInteger(initialStock) || initialStock < 0 || initialStock > 100000)
+      throw new Error(`Informe uma quantidade inteira de 0 a 100.000 para ${label}.`);
     const normalized = label.toLocaleLowerCase('pt-BR');
     if (labels.has(normalized)) throw new Error(`O tamanho ${label} apareceu mais de uma vez.`);
     labels.add(normalized);
-    return { label, initialStock: Number(match[2]), sku: `PAT-${creationKey}-${index + 1}`.toUpperCase(), active: true, lowStock: 5 };
+    return { label, initialStock, sku: `PAT-${creationKey}-${index + 1}`.toUpperCase(), active: true, lowStock: 5 };
   });
 }
 
@@ -163,7 +174,13 @@ export function usePatinhoWorkflow({ token, append, run, onSaved }: {
       case 'name': move({ ...flow, name: checkedText(value, 2, 150), step: 'category' }); return;
       case 'category': move({ ...flow, category: checkedText(value, 1, 80), step: 'price' }); return;
       case 'price': move({ ...flow, priceCents: parseAmount(value, true), step: 'variants' }); return;
-      case 'variants': move({ ...flow, variants: sizesAndStock(value, flow.creationKey), step: 'package' }); return;
+      case 'variants': {
+        const exact = readStockList(value);
+        const parsed = exact ? { variants: exact, question: null } : await patinhoApi.productStock(token, value);
+        if (parsed.question) { append('assistant', parsed.question); return; }
+        move({ ...flow, variants: sizesAndStock(parsed.variants, flow.creationKey), step: 'confirm-stock' });
+        return;
+      }
       case 'package': move({ ...flow, ...dimensions(value), step: 'description' }); return;
       case 'description': move({ ...flow, description: checkedText(value, 0, 1200), step: 'photo' }); return;
       default: throw new Error('Escolha uma das opções na prévia.');
@@ -242,6 +259,10 @@ export function usePatinhoWorkflow({ token, append, run, onSaved }: {
         }
       } else {
         if (flow.step === 'category') choices.push({ label: 'Usar Geral', run: () => move({ ...flow, category: 'Geral', step: 'price' }) });
+        if (flow.step === 'confirm-stock') choices.push(
+          { label: 'Confirmar estoque', primary: true, run: () => move({ ...flow, step: 'package' }) },
+          { label: 'Corrigir estoque', run: () => move({ ...flow, step: 'variants' }) },
+        );
         if (flow.step === 'description') choices.push({ label: 'Sem descrição', run: () => move({ ...flow, description: '', step: 'photo' }) });
         if (flow.step === 'photo') choices.push({ label: 'Enviar foto', primary: true, run: upload },
           { label: 'Continuar sem foto', run: () => move({ ...flow, imageUrl: null, step: 'review' }) });
@@ -261,6 +282,6 @@ export function usePatinhoWorkflow({ token, append, run, onSaved }: {
     choices.push({ label: flow.kind === 'report' ? 'Voltar à conversa' : flow.kind === 'ticket' ? 'Cancelar emissão' : 'Cancelar cadastro', run: () => setFlow(null) });
   }
   const acceptsText = !flow || (flow.kind === 'ticket' ? ['holder', 'document', 'seat'].includes(flow.step)
-    : flow.kind !== 'report' && !['photo', 'review'].includes(flow.step));
+    : flow.kind !== 'report' && !['photo', 'review', 'confirm-stock'].includes(flow.step));
   return { flow, start, answer, choices, acceptsText, ticketCode };
 }

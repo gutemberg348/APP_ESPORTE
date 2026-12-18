@@ -180,6 +180,12 @@ function PatinhoChat({ admin, onOpenChange }: Props) {
           <Text style={{ color: colors.muted, fontSize: 13 }}>{flow.summary}</Text>
           <Text selectable style={{ color: colors.text, fontSize: 14, lineHeight: 21 }}>{flow.body}</Text>
         </Preview>}
+        {flow?.kind === 'product' && flow.step === 'confirm-stock' && <Preview title="Estoque inicial">
+          {flow.variants.map(variant => <View key={variant.sku} style={[styles.stockRow, { borderColor: colors.border }]}>
+            <Text style={{ color: colors.text, flex: 1 }}>{variant.label}</Text>
+            <Text style={{ color: colors.primary, fontWeight: '700' }}>{variant.initialStock} un.</Text>
+          </View>)}
+        </Preview>}
         {flow?.kind === 'product' && flow.step === 'review' && <Preview title={flow.name} imageUrl={flow.imageUrl}>
           <Text style={{ color: colors.text, fontWeight: '700' }}>{money(flow.priceCents)}</Text>
           <Text style={{ color: colors.muted }}>{flow.category}</Text>
@@ -350,5 +356,6 @@ const styles = StyleSheet.create({
   suggestions: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
   suggestion: { borderRadius: 20, borderWidth: 1, paddingHorizontal: 11, paddingVertical: 9 },
   preview: { borderWidth: 1, borderRadius: 14, padding: 12, gap: 9 },
+  stockRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 5, borderTopWidth: 1 },
   image: { width: '100%', height: 210, borderRadius: 10 },
 });

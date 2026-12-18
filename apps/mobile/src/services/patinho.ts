@@ -8,6 +8,7 @@ export type PatinhoTicketReport = {
   onlineGrossCents: number; onlineRefundedCents: number; counterPaidCents: number;
 };
 type PatinhoReply = { message: string; action?: PatinhoAction | null };
+export type PatinhoStockVariant = { label: string; initialStock: number };
 
 export const patinhoApi = {
   status: () => request<{ enabled: boolean }>('/assistant'),
@@ -17,6 +18,9 @@ export const patinhoApi = {
   ),
   article: (token: string, body: { title: string; subject: string; revision?: string }) =>
     request<{ summary: string; body: string }>('/admin/assistant/article', { method: 'POST', token, body, timeoutMs: 32000 }),
+  productStock: (token: string, message: string) =>
+    request<{ variants: PatinhoStockVariant[]; question: string | null }>('/admin/assistant/product-stock',
+      { method: 'POST', token, body: { message }, timeoutMs: 32000 }),
   async cover(token: string, body: { title: string; subject: string; style?: string }) {
     const { id } = await request<{ id: string }>('/admin/assistant/cover', { method: 'POST', token, body });
     const deadline = Date.now() + 90000;

@@ -29,6 +29,7 @@ export const routes = [
   { method: 'POST', path: '/v1/assistant', handler: patinhoController.guide, bodyLimit: 65536 },
   { method: 'POST', path: '/v1/admin/assistant', handler: patinhoController.admin, private: true, admin: true, bodyLimit: 65536 },
   { method: 'POST', path: '/v1/admin/assistant/article', handler: patinhoController.article, private: true, admin: true },
+  { method: 'POST', path: '/v1/admin/assistant/product-stock', handler: patinhoController.productStock, private: true, admin: true, bodyLimit: 8192 },
   { method: 'POST', path: '/v1/admin/assistant/cover', handler: patinhoController.cover, private: true, admin: true },
   { method: 'GET', path: '/v1/admin/assistant/cover', handler: patinhoController.coverStatus, private: true, admin: true },
   { method: 'GET', path: '/v1/admin/assistant/ticket-report', handler: patinhoController.report, private: true, admin: true },

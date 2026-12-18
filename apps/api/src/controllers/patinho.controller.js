@@ -60,6 +60,10 @@ export function createPatinhoController(service) {
       if (!adminLimit(user.id) || !staffBudget('all')) throw new AppError(429, 'PATINHO_LIMIT', 'Aguarde alguns minutos antes de preparar outra notícia.');
       return { data: await service.article(body) };
     },
+    productStock: async ({ user, body }) => {
+      if (!adminLimit(user.id) || !staffBudget('all')) throw new AppError(429, 'PATINHO_LIMIT', 'Aguarde alguns minutos antes de interpretar outro estoque.');
+      return { data: await service.productStock(body) };
+    },
     cover: async ({ user, body }) => {
       if (!service.enabled) throw new AppError(503, 'PATINHO_DISABLED', 'O Patinho ainda está sendo preparado.');
       const fields = coverInput.parse(body);
