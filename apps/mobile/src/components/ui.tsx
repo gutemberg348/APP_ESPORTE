@@ -4,6 +4,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import type { LucideIcon } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeProvider';
+import { useClubTabInset } from '../navigation/ClubTabs';
 import { Text } from './Typography';
 import { AdminButton } from './admin/AdminControls';
 export function Button({ label, onPress, loading, gold = false, disabled = false, secondary = false }: { label: string; onPress: () => void; loading?: boolean; gold?: boolean; disabled?: boolean; secondary?: boolean }) {
@@ -33,8 +34,9 @@ export function Panel({ children, style }: React.PropsWithChildren<{ style?: Sty
 }
 export function Page({ children, refreshing = false, onRefresh, compact = false, keyboardAware = false }: React.PropsWithChildren<{ refreshing?: boolean; onRefresh?: () => void; compact?: boolean; keyboardAware?: boolean }>) {
   const { colors } = useTheme();
+  const tabInset = useClubTabInset();
   const Scroll = keyboardAware ? KeyboardAwareScrollView : ScrollView;
-  return <Scroll {...(keyboardAware && { bottomOffset: 20 })} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.page, compact && { paddingTop: 10, paddingBottom: 16 }]} refreshControl={onRefresh ? <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} /> : undefined}>{children}</Scroll>;
+  return <Scroll {...(keyboardAware && { bottomOffset: 20 + tabInset })} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.page, compact && { paddingTop: 10 }, { paddingBottom: (compact ? 16 : 24) + tabInset }]} refreshControl={onRefresh ? <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} /> : undefined}>{children}</Scroll>;
 }
 export function Title({ title, subtitle, action }: { title: string; subtitle?: string; action?: React.ReactNode }) {
   const { colors } = useTheme();

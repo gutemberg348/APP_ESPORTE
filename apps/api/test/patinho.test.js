@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createPatinhoService, generatePatinhoCover } from '../src/services/patinho.service.js';
 import { createPatinhoController } from '../src/controllers/patinho.controller.js';
+import { readPatinhoCatalog } from '../src/services/patinho-catalog.js';
 import { createApp } from '../src/http/app.js';
 import { routes } from '../src/routes/index.js';
 import { inject } from './helpers/inject.js';
@@ -10,10 +11,17 @@ const requestBody = { message: 'Quero cadastrar uma notícia', history: [] };
 const news = { type: 'news', title: 'Jogo no domingo', summary: 'Confira os dados do próximo jogo.', body: 'O clube confirmou que o próximo jogo será no domingo.' };
 const completed = data => Response.json({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(data) }] }] });
 
-test('the public guide sends only public knowledge and rejects an action from the provider', async () => {
-  let response = { message: 'Abra a Central de Ingressos.' };
+test('the public guide sends only public knowledge and maps shortcuts to trusted records', async () => {
+  const message = 'Abra a Central de Ingressos.';
+  let response = { message, shortcuts: ['tickets', 'match-1', 'match-40', 'https://fake.invalid'], suggestedReplies: [] };
+  const match = { id: 'server-match-id', homeTeam: 'Esporte', awayTeam: 'Visitante', stadium: 'Estádio', startsAt: '2027-01-02T19:00:00Z' };
   const service = createPatinhoService({ apiKey: 'fake-key', model: 'gpt-6-luna',
     load: async folder => { assert.equal(folder, 'publico'); return ['# Ingressos\nConteúdo público']; },
+    readCatalog: async ({ signedIn, message: input }) => {
+      assert.equal(signedIn, false);
+      assert.doesNotMatch(input, /usuario@example\.test|111\.111\.111-11/);
+      return { matches: [match] };
+    },
     fetcher: async (url, options) => {
       assert.equal(url, 'https://api.openai.com/v1/responses');
       assert.equal(options.headers.Authorization, 'Bearer fake-key');
@@ -23,14 +31,104 @@ test('the public guide sends only public knowledge and rejects an action from th
       assert.equal(body.text.format.schema.properties.action, undefined);
       const input = JSON.stringify(body.input);
       assert.match(input, /Conteúdo público/);
+      assert.match(input, /match-1/);
+      assert.doesNotMatch(input, /server-match-id/);
       assert.doesNotMatch(input, /usuario@example\.test|111\.111\.111-11/);
       return completed(response);
     },
   });
   const input = { message: 'Como comprar? usuario@example.test 111.111.111-11', history: [] };
-  assert.deepEqual(await service.chat(input, false), response);
-  response = { message: 'Rascunho', action: news };
+  const result = await service.chat(input, false);
+  assert.equal(result.message, message);
+  assert.deepEqual(result.links.map(link => link.destination), [{ kind: 'tickets' }, { kind: 'match', id: match.id }]);
+  response = { message: 'Rascunho', action: news, shortcuts: [], suggestedReplies: [] };
   await assert.rejects(service.chat(input, false), { code: 'PATINHO_UNAVAILABLE' });
+});
+
+test('free questions, short clarifications and confirmed replies use the same guide conversation', async () => {
+  const calls = [];
+  const replies = [
+    { message: 'Você quer comprar ou encontrar um ingresso que já comprou?', suggestedReplies: ['Quero comprar', 'Já comprei', 'Já comprei'], shortcuts: [] },
+    { message: 'Abra Meus ingressos para encontrar o pedido.', suggestedReplies: [], shortcuts: ['orders'] },
+    { message: 'Passe água quente pelo café moído usando um filtro.', suggestedReplies: [], shortcuts: [] },
+  ];
+  const service = createPatinhoService({ apiKey: 'fake', model: 'gpt-6-luna', load: async () => [],
+    fetcher: async (_url, options) => {
+      calls.push(JSON.parse(options.body));
+      return completed(replies[calls.length - 1]);
+    },
+  });
+  const first = await service.chat({ message: 'ingrso?', history: [] }, false);
+  assert.deepEqual(first, { message: replies[0].message, suggestedReplies: ['Quero comprar', 'Já comprei'], links: [] });
+  const history = [{ role: 'user', content: 'ingrso?' }, { role: 'assistant', content: first.message }];
+  const followUp = await service.chat({ message: 'Já comprei', history }, false);
+  assert.deepEqual(followUp.links.map(link => link.destination), [{ kind: 'orders' }]);
+  assert.deepEqual(followUp.suggestedReplies, []);
+  assert.deepEqual(calls[1].input.slice(1), [...history, { role: 'user', content: 'Já comprei' }]);
+  assert.deepEqual(await service.chat({ message: 'cm faz café em casa?', history: [] }, false),
+    { message: replies[2].message, suggestedReplies: [], links: [] });
+  assert.match(calls[0].instructions, /dúvidas gerais/);
+  assert.match(calls[0].instructions, /faça uma pergunta curta/);
+  assert.equal(calls[0].text.format.schema.properties.suggestedReplies.maxItems, 3);
+});
+
+test('the catalog uses published matches and only recommends active products to connected fans', async () => {
+  const now = new Date('2027-01-01T12:00:00Z');
+  const first = { id: 'earlier', homeTeam: 'Esporte', awayTeam: 'Aurora', stadium: 'Patos', competition: 'Estadual' };
+  const named = { ...first, id: 'named', awayTeam: 'Botafogo' };
+  const red = { id: 'red-product', name: 'Camisa vermelha', category: 'Camisas', priceCents: 9900, variants: [{ label: 'M' }] };
+  const white = { ...red, id: 'white-product', name: 'Camisa branca' };
+  let productsRead = 0;
+  const client = {
+    match: { findMany: async query => {
+      assert.equal(query.where.published, true);
+      assert.equal(query.where.startsAt.gt, now);
+      assert.equal(query.where.OR[1].partidaV1.estadio.tenant.slug, 'club-test');
+      return [first, named];
+    } },
+    newsArticle: { findMany: async () => [] },
+    shopSettings: { findUnique: async () => ({ enabled: true, mode: 'INTERNAL' }) },
+    product: { findMany: async ({ where, select }) => {
+      productsRead++;
+      assert.equal(where.active, true);
+      assert.equal(where.archivedAt, null);
+      assert.deepEqual(where.variants, { some: { active: true } });
+      assert.equal(select.costCents, undefined);
+      return [white, red];
+    } },
+    plan: { findMany: async ({ where }) => { assert.equal(where.active, true); return []; } },
+  };
+  const history = [{ role: 'user', content: 'Tem camisa do Esporte?' }];
+  const guest = await readPatinhoCatalog(client, 'club-test', { now, signedIn: false, message: 'E o jogo do Botafogo?', history });
+  assert.deepEqual(guest.matches, [named, first]);
+  assert.deepEqual(guest.products, []);
+  assert.equal(productsRead, 0);
+  const member = await readPatinhoCatalog(client, 'club-test', { now, signedIn: true, message: 'A vermelha', history });
+  assert.deepEqual(member.products.map(row => row.id), ['red-product', 'white-product']);
+  assert.equal(productsRead, 1);
+});
+
+test('the same guide resolves product shortcuts without exposing catalog details to guests', async () => {
+  const product = { id: 'shop-verified-id', name: 'Camisa Oficial', category: 'Camisas', priceCents: 9900, variants: [{ label: 'G' }] };
+  const service = createPatinhoService({ apiKey: 'fake', model: 'gpt-6-luna', load: async () => [],
+    readCatalog: async ({ signedIn }) => ({ products: signedIn ? [product] : [] }),
+    fetcher: async (_url, options) => {
+      const { input } = JSON.parse(options.body);
+      assert.doesNotMatch(input[0].content, /shop-verified-id/);
+      return completed({ message: 'Confira na loja.', shortcuts: ['product-1', 'shop', 'product-1'], suggestedReplies: [] });
+    },
+  });
+  const controller = createPatinhoController(service);
+  const route = routes.find(route => route.path === '/v1/assistant' && route.method === 'POST');
+  const app = createApp({ routes: [{ ...route, handler: controller.guide }], logger: { info() {}, error() {} },
+    authenticate: async token => { assert.equal(token, 'valid.test.session'); return { user: { id: 'fan', role: 'USER', active: true } }; },
+  });
+  const headers = { 'Content-Type': 'application/json' };
+  const body = JSON.stringify({ message: 'Quero ver uma camisa', history: [] });
+  const guest = await inject(app, route.path, { method: 'POST', headers, body });
+  const member = await inject(app, route.path, { method: 'POST', headers: { ...headers, Authorization: 'Bearer valid.test.session' }, body });
+  assert.deepEqual((await guest.json()).data.links.map(link => link.destination), [{ kind: 'shop' }]);
+  assert.deepEqual((await member.json()).data.links.map(link => link.destination), [{ kind: 'product', id: product.id }, { kind: 'shop' }]);
 });
 
 test('the administration recognizes a workflow and drafts only the supplied facts', async () => {
@@ -40,13 +138,18 @@ test('the administration recognizes a workflow and drafts only the supplied fact
       const body = JSON.parse(options.body);
       if (body.text.format.schema.properties.action) {
         assert.match(body.input[0].content, /\nadmin/);
-        return completed({ message: 'Vamos preparar a notícia.', action: 'news' });
+        if (body.input.at(-1).content === 'me ajuda a cadastrar') {
+          return completed({ message: 'O que você quer cadastrar?', suggestedReplies: ['Produto', 'Notícia'], action: 'news' });
+        }
+        return completed({ message: 'Vamos preparar a notícia.', action: 'news', suggestedReplies: [] });
       }
       assert.equal(JSON.parse(body.input[0].content).subject, 'O jogo será no domingo.');
       return completed({ summary: news.summary, body: news.body });
     },
   });
-  assert.deepEqual(await service.chat(requestBody, true), { message: 'Vamos preparar a notícia.', action: 'news' });
+  assert.deepEqual(await service.chat({ message: 'me ajuda a cadastrar', history: [] }, true),
+    { message: 'O que você quer cadastrar?', suggestedReplies: ['Produto', 'Notícia'], action: null });
+  assert.deepEqual(await service.chat(requestBody, true), { message: 'Vamos preparar a notícia.', action: 'news', suggestedReplies: [] });
   assert.deepEqual(await service.article({ title: news.title, subject: 'O jogo será no domingo.' }), { summary: news.summary, body: news.body });
   await assert.rejects(service.article({ title: news.title, subject: ' ' }), { name: 'ZodError' });
   await assert.rejects(service.chat({ ...requestBody, role: 'OWNER' }, true), { name: 'ZodError' });

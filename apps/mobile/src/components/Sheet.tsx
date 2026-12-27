@@ -6,9 +6,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeProvider';
 import { AdminButton } from './admin/AdminControls';
 import { AdminModalBackdrop, useAdminModalBackdrop } from './admin/AdminModalBackdrop';
-export function Sheet({ visible, title, titleIcon, description, onClose, children, footer, closeDisabled = false, centered = false, editor = false, dialogHeight, scrollRef, onContentSizeChange }: React.PropsWithChildren<{
+export function Sheet({ visible, title, titleIcon, description, onClose, onDismiss, children, footer, closeDisabled = false, centered = false, editor = false, nearFullScreen = false, dialogHeight, scrollRef, onScroll, onContentSizeChange }: React.PropsWithChildren<{
   visible: boolean; title: string; description?: string; onClose: () => void; footer?: React.ReactNode; closeDisabled?: boolean; centered?: boolean; editor?: boolean;
-  titleIcon?: React.ReactNode; dialogHeight?: number;
+  titleIcon?: React.ReactNode; nearFullScreen?: boolean; dialogHeight?: number;
+  onDismiss?: () => void; onScroll?: React.ComponentProps<typeof ScrollView>['onScroll'];
   scrollRef?: React.Ref<React.ComponentRef<typeof ScrollView>>; onContentSizeChange?: (width: number, height: number) => void;
 }>) {
   const { colors, variant, isDark } = useTheme();
@@ -19,13 +20,20 @@ export function Sheet({ visible, title, titleIcon, description, onClose, childre
   const dialog = centered || desktop;
   const radius = variant === 'admin' ? 12 : 20;
   const close = () => { if (!closeDisabled) onClose(); };
-  const fillScroll = dialogHeight !== undefined ? { flexGrow: 1 } : undefined;
+  const fillScroll = nearFullScreen ? editorStyles.roomyScroll : dialogHeight !== undefined ? { flexGrow: 1 } : undefined;
+  const roomyOverlay = nearFullScreen ? {
+    justifyContent: desktop ? 'center' as const : 'flex-end' as const,
+    paddingHorizontal: desktop ? 26 : 9,
+    paddingTop: Math.max(insets.top, 10) + (desktop ? 25 : 18),
+    paddingBottom: Math.max(insets.bottom, 9),
+  } : undefined;
+  const roomyCard = nearFullScreen ? [editorStyles.roomyCard, desktop && { maxHeight: 890 }] : undefined;
   if (adminBackdrop) return <Modal visible={visible} presentationStyle="overFullScreen" transparent hardwareAccelerated
-    animationType="none" onRequestClose={close}>
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={[editorStyles.overlay, { paddingTop: Math.max(insets.top, 12), paddingBottom: Math.max(insets.bottom, 12) }]}>
+    animationType="none" statusBarTranslucent={nearFullScreen} navigationBarTranslucent={nearFullScreen} onRequestClose={close} onDismiss={onDismiss}>
+    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={[editorStyles.overlay, { paddingTop: Math.max(insets.top, 12), paddingBottom: Math.max(insets.bottom, 12) }, roomyOverlay]}>
       <AdminModalBackdrop onDismiss={!editor && !closeDisabled ? onClose : undefined} />
       <View role="dialog" aria-modal accessibilityLabel={title} accessibilityViewIsModal
-        style={[editorStyles.card, { height: dialogHeight, backgroundColor: colors.surface, borderColor: colors.border }]}>
+        style={[editorStyles.card, { height: dialogHeight, backgroundColor: colors.surface, borderColor: colors.border }, roomyCard]}>
         <View style={[editorStyles.header, { borderColor: colors.border }]}>
           {titleIcon}
           <View style={editorStyles.heading}>
@@ -34,7 +42,7 @@ export function Sheet({ visible, title, titleIcon, description, onClose, childre
           </View>
           <AdminButton label="Fechar janela" icon={X} iconOnly variant="ghost" disabled={closeDisabled} onPress={close} />
         </View>
-        <ScrollView ref={scrollRef} onContentSizeChange={onContentSizeChange} style={[editorStyles.scroll, fillScroll, Platform.OS === 'web' && { colorScheme: isDark ? 'dark' : 'light' } as object]}
+        <ScrollView ref={scrollRef} onScroll={onScroll} scrollEventThrottle={onScroll ? 32 : undefined} onContentSizeChange={onContentSizeChange} style={[editorStyles.scroll, fillScroll, Platform.OS === 'web' && { colorScheme: isDark ? 'dark' : 'light' } as object]}
           contentContainerStyle={editorStyles.content} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
           {children}
         </ScrollView>
@@ -42,16 +50,21 @@ export function Sheet({ visible, title, titleIcon, description, onClose, childre
       </View>
     </KeyboardAvoidingView>
   </Modal>;
-  return <Modal visible={visible} animationType={dialog || variant === 'admin' ? 'fade' : 'slide'} presentationStyle="overFullScreen" transparent onRequestClose={close}>
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, justifyContent: dialog ? 'center' : 'flex-end', padding: desktop ? 24 : centered ? 16 : 0 }}>
+  return <Modal visible={visible} animationType={dialog || variant === 'admin' ? 'fade' : 'slide'} presentationStyle="overFullScreen" transparent
+    statusBarTranslucent={nearFullScreen} navigationBarTranslucent={nearFullScreen} onRequestClose={close} onDismiss={onDismiss}>
+    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={[{ flex: 1, justifyContent: dialog ? 'center' : 'flex-end', padding: desktop ? 24 : centered ? 16 : 0 }, roomyOverlay]}>
       <Pressable onPress={close} disabled={closeDisabled} accessibilityLabel="Fechar janela" style={[StyleSheet.absoluteFill, { backgroundColor: variant === 'admin' ? '#11111155' : '#000a' }]} />
-      <View accessibilityViewIsModal style={{ width: '100%', height: dialogHeight, maxWidth: centered ? 620 : desktop ? 720 : 640, alignSelf: 'center', backgroundColor: variant === 'admin' ? colors.surface : colors.background, borderColor: colors.border, borderWidth: 1, borderRadius: dialog ? radius : undefined, borderTopLeftRadius: dialog || variant === 'admin' ? radius : 32, borderTopRightRadius: dialog || variant === 'admin' ? radius : 32, padding: desktop ? 24 : variant === 'admin' ? 16 : 24, paddingBottom: centered ? 18 : Math.max(insets.bottom, variant === 'admin' ? 16 : 24), maxHeight: dialog ? '90%' : variant === 'admin' ? '92%' : '88%' }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: variant === 'admin' ? 14 : 20, paddingBottom: variant === 'admin' ? 16 : 0, borderBottomWidth: variant === 'admin' ? 1 : 0, borderColor: colors.border }}>
+      <View accessibilityViewIsModal style={[{ width: '100%', height: dialogHeight, maxWidth: centered ? 620 : desktop ? 720 : 640, alignSelf: 'center', backgroundColor: variant === 'admin' ? colors.surface : colors.background, borderColor: colors.border, borderWidth: 1, borderRadius: dialog ? radius : undefined, borderTopLeftRadius: dialog || variant === 'admin' ? radius : 32, borderTopRightRadius: dialog || variant === 'admin' ? radius : 32, padding: desktop ? 24 : variant === 'admin' ? 16 : 24, paddingBottom: centered ? 18 : Math.max(insets.bottom, variant === 'admin' ? 16 : 24), maxHeight: dialog ? '90%' : variant === 'admin' ? '92%' : '88%' }, roomyCard,
+        nearFullScreen && { paddingHorizontal: desktop ? 24 : 16, paddingTop: 15, paddingBottom: 12 }]}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0, gap: 12, marginBottom: variant === 'admin' ? 14 : 20, paddingBottom: variant === 'admin' ? 16 : 0, borderBottomWidth: variant === 'admin' ? 1 : 0, borderColor: colors.border }}>
           {titleIcon}
-          <Text accessibilityRole="header" style={{ fontSize: variant === 'admin' ? 19 : 22, lineHeight: 28, fontWeight: variant === 'admin' ? '600' : '700', color: colors.text, flex: 1 }}>{title}</Text>
+          <View style={editorStyles.heading}>
+            <Text accessibilityRole="header" style={{ fontSize: variant === 'admin' ? 19 : 22, lineHeight: 28, fontWeight: variant === 'admin' ? '600' : '700', color: colors.text }}>{title}</Text>
+            {!!titleIcon && !!description && <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>{description}</Text>}
+          </View>
           {variant === 'admin' ? <AdminButton label="Fechar janela" icon={X} iconOnly variant="ghost" disabled={closeDisabled} onPress={close} /> : <Pressable onPress={close} disabled={closeDisabled} accessibilityRole="button" accessibilityLabel="Fechar" hitSlop={12}><X color={colors.muted} size={24} /></Pressable>}
         </View>
-        <ScrollView ref={scrollRef} onContentSizeChange={onContentSizeChange} style={[{ flexShrink: 1 }, fillScroll]} keyboardShouldPersistTaps="handled" nestedScrollEnabled showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 16 }}>{children}</ScrollView>
+        <ScrollView ref={scrollRef} onScroll={onScroll} scrollEventThrottle={onScroll ? 32 : undefined} onContentSizeChange={onContentSizeChange} style={[{ flexShrink: 1 }, fillScroll]} keyboardShouldPersistTaps="handled" nestedScrollEnabled showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 16 }}>{children}</ScrollView>
         {footer && <View style={{ flexShrink: 0, marginTop: 16 }}>{footer}</View>}
       </View>
     </KeyboardAvoidingView>
@@ -64,6 +77,8 @@ const editorStyles = StyleSheet.create({
     width: '100%', maxWidth: 760, maxHeight: '94%', borderRadius: 20, borderWidth: 1,
     shadowColor: '#080507', shadowOffset: { width: 0, height: 12 }, shadowRadius: 36, shadowOpacity: 0.42, elevation: 16,
   },
+  roomyCard: { flex: 1, maxHeight: '100%', maxWidth: 720, borderRadius: 24 },
+  roomyScroll: { flex: 1, minHeight: 0 },
   header: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, padding: 16, borderBottomWidth: 1 },
   heading: { flex: 1, gap: 4 },
   scroll: { flexGrow: 0, flexShrink: 1 },

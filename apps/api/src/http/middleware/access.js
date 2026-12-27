@@ -34,7 +34,8 @@ export function createAccessMiddleware(authenticate) {
       const ip = req.ip || req.socket.remoteAddress || 'unknown';
       if (route.authLimit) enforce(res, authLimit(`${route.path}:${ip}`), 900, 'AUTH_RATE_LIMIT', 'Muitas tentativas. Aguarde 15 minutos.');
       if (route.refreshLimit) enforce(res, refreshLimit(ip), 900, 'REFRESH_RATE_LIMIT', 'Muitas renovações de sessão. Aguarde alguns minutos.');
-      const auth = route.private ? await authenticate(bearerToken(req.headers.authorization)) : {};
+      const auth = route.private || (route.optionalAuth && req.headers.authorization)
+        ? await authenticate(bearerToken(req.headers.authorization)) : {};
       assertGateRoute(auth.user, route);
       if (route.admin) assertAdmin(auth.user);
       if (route.adminRole) assertAdminRole(auth.user, route.adminRole);

@@ -1,11 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, Image, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { ArrowUp, BarChart3, ChevronRight, MessageCircle, Newspaper, RotateCcw, ShoppingBag, Ticket, type LucideIcon } from 'lucide-react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AccessibilityInfo, Animated, Easing, Image, Keyboard, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ArrowUp, ArrowUpRight, BarChart3, ChevronRight, CreditCard, MessageCircle, Newspaper, RotateCcw, ShoppingBag, Ticket, type LucideIcon } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeProvider';
 import { club } from '../config/club';
-import { patinhoApi, type PatinhoAction, type PatinhoMessage } from '../services/patinho';
+import { patinhoApi, type PatinhoAction, type PatinhoDestination, type PatinhoLink, type PatinhoMessage } from '../services/patinho';
 import { money } from '../utils/format';
 import { Text, TextInput } from './Typography';
 import { Sheet } from './Sheet';
@@ -14,9 +14,13 @@ import { matchTitle, reportPeriods, usePatinhoWorkflow } from './usePatinhoWorkf
 
 type Props = {
   admin?: { token: string; onSaved: () => void };
+  guideToken?: string;
+  showLauncher?: boolean;
+  onDestination?: (target: PatinhoDestination) => void;
   onOpenChange?: (open: boolean) => void;
 };
-type ChatRow = PatinhoMessage & { id: number; delivery?: 'sending' | 'failed'; failure?: string };
+type ReplyOptions = { links?: PatinhoLink[]; suggestedReplies?: string[] };
+type ChatRow = PatinhoMessage & ReplyOptions & { id: number; delivery?: 'sending' | 'failed'; failure?: string };
 const mascot = require('../../assets/patinho-avatar.png');
 const shortcuts: { action: PatinhoAction; label: string; icon: LucideIcon }[] = [
   { action: 'news', label: 'Criar notícia', icon: Newspaper },
@@ -24,26 +28,39 @@ const shortcuts: { action: PatinhoAction; label: string; icon: LucideIcon }[] = 
   { action: 'report', label: 'Relatório de ingressos', icon: BarChart3 },
   { action: 'ticket', label: 'Emitir ingresso manual', icon: Ticket },
 ];
+const suggestedQuestions = [
+  { label: 'Como compro ingresso?', icon: Ticket },
+  { label: 'Quero ser sócio', icon: CreditCard },
+  { label: 'Quais camisas estão na loja?', icon: ShoppingBag },
+];
+const destinationIcons: Record<PatinhoDestination['kind'], LucideIcon> = {
+  tickets: Ticket, orders: Ticket, match: Ticket, plans: CreditCard, shop: ShoppingBag, product: ShoppingBag, news: Newspaper,
+};
 
 export function PatinhoAssistant(props: Props) {
   return club.id === 'esporte' ? <PatinhoChat {...props} /> : null;
 }
 
-function PatinhoChat({ admin, onOpenChange }: Props) {
+function PatinhoChat({ admin, guideToken, showLauncher = true, onDestination, onOpenChange }: Props) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  const motion = usePatinhoMotion();
   const [enabled, setEnabled] = useState(false);
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<ChatRow[]>([]);
   const [input, setInput] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  const [revealingId, setRevealingId] = useState<number | null>(null);
+  const openRef = useRef(false);
+  const afterDismiss = useRef<PatinhoDestination | null>(null);
   const lock = useRef(false);
   const messageId = useRef(0);
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
-  function append(role: PatinhoMessage['role'], content: string) {
+  const followLatest = useRef(true);
+  function append(role: PatinhoMessage['role'], content: string, options?: ReplyOptions) {
     const id = ++messageId.current;
-    setMessages(current => [...current, { id, role, content }].slice(-30));
+    setMessages(current => [...current, { id, role, content, ...options }].slice(-30));
     return id;
   }
   const workflow = usePatinhoWorkflow({ token: admin?.token, append, run, onSaved: admin?.onSaved });
@@ -55,13 +72,34 @@ function PatinhoChat({ admin, onOpenChange }: Props) {
   }, []);
 
   function show(opened: boolean) {
+    openRef.current = opened;
+    followLatest.current = true;
+    if (!opened) setRevealingId(null);
     setOpen(opened);
     onOpenChange?.(opened);
   }
 
+  function navigateFromReply(target: PatinhoDestination) {
+    if (!onDestination || afterDismiss.current) return;
+    Keyboard.dismiss();
+    if (Platform.OS === 'ios') afterDismiss.current = target;
+    show(false);
+    if (Platform.OS !== 'ios') onDestination(target);
+  }
+
+  function finishDismiss() {
+    const target = afterDismiss.current;
+    afterDismiss.current = null;
+    if (target) onDestination?.(target);
+  }
+
+  const finishReply = useCallback((id: number) => setRevealingId(current => current === id ? null : current), []);
+
   async function run(work: () => Promise<void>) {
     if (lock.current) return;
     lock.current = true;
+    followLatest.current = true;
+    setRevealingId(null);
     setPending(true);
     setError('');
     try {
@@ -82,15 +120,27 @@ function PatinhoChat({ admin, onOpenChange }: Props) {
       const outgoing: ChatRow = { id, role: 'user', content, delivery: 'sending' };
       setMessages(current => [...current.filter(row => row.id !== id), outgoing].slice(-30));
       try {
-        const reply = await patinhoApi.chat(content, history, admin?.token);
+        const reply = await patinhoApi.chat(content, history, { token: admin?.token ?? guideToken, admin: !!admin });
         if (admin && reply.action) await workflow.start(reply.action);
-        else append('assistant', reply.message);
+        else {
+          const answerId = append('assistant', reply.message, {
+            links: onDestination ? reply.links : undefined,
+            suggestedReplies: reply.suggestedReplies,
+          });
+          if (openRef.current) setRevealingId(answerId);
+        }
         setMessages(current => current.map(row => row.id === id ? { ...row, delivery: undefined } : row));
       } catch (error) {
         const failure = error instanceof Error ? error.message : 'Falha no envio. Tente novamente.';
         setMessages(current => current.map(row => row.id === id ? { ...row, delivery: 'failed', failure } : row));
       }
     });
+  }
+
+  function sendSuggestion(content: string) {
+    if (lock.current) return;
+    setInput('');
+    void sendQuestion(content);
   }
 
   function submitDraft() {
@@ -119,18 +169,14 @@ function PatinhoChat({ admin, onOpenChange }: Props) {
   const canSend = !pending && Boolean(input.trim());
   const canRetry = !pending && !flow;
   return <>
-    {!open && <Pressable accessibilityRole="button" accessibilityLabel="Conversar com o Patinho"
-      onPress={() => show(true)} style={({ pressed }) => [styles.launcher, {
-        bottom: Math.max(insets.bottom, admin ? 16 : 10) + (admin ? 8 : 84),
-        transform: [{ scale: pressed ? 0.94 : 1 }],
-      }]}>
-      <PatinhoAvatar size="launcher" />
-      <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.launcherBadge}>
-        <MessageCircle size={12} color="#65162a" strokeWidth={2.5} />
-      </View>
-    </Pressable>}
-    {open && <Sheet visible centered dialogHeight={600} title="Patinho" titleIcon={<PatinhoAvatar />} description={admin ? 'Assistente da administração' : 'Assistente do Sócio Esporte'} onClose={() => show(false)}
-      scrollRef={scroll} onContentSizeChange={() => { if (messages.length) scroll.current?.scrollToEnd({ animated: false }); }}
+    {showLauncher && !open && <PatinhoLauncher bottom={Math.max(insets.bottom, admin ? 16 : 10) + (admin ? 8 : 84)} motion={motion} onPress={() => {
+      if (!afterDismiss.current) show(true);
+    }} />}
+    {(open || !!afterDismiss.current) && <Sheet visible={open} centered nearFullScreen title="Patinho" titleIcon={<PatinhoAvatar />}
+      description={admin ? 'Apoio à administração' : 'Atendimento do Esporte'} onClose={() => show(false)} onDismiss={finishDismiss}
+      scrollRef={scroll} onScroll={({ nativeEvent }) => {
+        followLatest.current = nativeEvent.contentSize.height - nativeEvent.layoutMeasurement.height - nativeEvent.contentOffset.y < 72;
+      }} onContentSizeChange={() => { if (messages.length && followLatest.current) scroll.current?.scrollToEnd({ animated: false }); }}
       footer={<View style={{ gap: 8 }}>
         {!!error && <Text accessibilityRole="alert" style={{ color: colors.danger, fontSize: 13 }}>{error}</Text>}
         {workflow.acceptsText && <View style={[styles.composer, { borderColor: colors.border, backgroundColor: colors.soft }]}>
@@ -145,18 +191,17 @@ function PatinhoChat({ admin, onOpenChange }: Props) {
       </View>}>
       <View style={styles.thread}>
         <AssistantBubble>
-          <Text heading style={[styles.welcomeTitle, { color: colors.text }]}>{admin ? 'O que vamos preparar hoje?' : 'Como posso te ajudar?'}</Text>
+          <Text heading style={[styles.welcomeTitle, { color: colors.text }]}>{admin ? 'O que vamos preparar hoje?' : 'Oi! Como posso te ajudar?'}</Text>
           <Text style={[styles.supportText, { color: colors.muted }]}>
-            {admin ? 'Escolha um atalho ou escreva o que você precisa.' : 'Pergunte sobre ingressos, planos, loja e notícias do Esporte.'}
+            {admin ? 'Escreva o que você precisa ou escolha um atalho.' : 'Escreva do seu jeito. Se faltar algum detalhe, eu pergunto.'}
           </Text>
         </AssistantBubble>
         {!messages.length && !admin && <View style={styles.quickActions}>
-          <QuickAction label="Como compro ingresso?" icon={Ticket} disabled={pending} onPress={() => void sendQuestion('Como compro ingresso?')} />
-          <QuickAction label="Onde vejo meu plano?" icon={MessageCircle} disabled={pending} onPress={() => void sendQuestion('Onde vejo meu plano?')} />
+          {suggestedQuestions.map(({ label, icon }) => <QuickAction key={label} label={label} icon={icon} disabled={pending} onPress={() => sendSuggestion(label)} />)}
         </View>}
-        {messages.map(row => row.role === 'assistant' ? <AssistantBubble key={row.id}>
-          <Text selectable style={[styles.message, { color: colors.text }]}>{row.content}</Text>
-        </AssistantBubble> : <View key={row.id} style={styles.userRow}>
+        {messages.map(row => row.role === 'assistant' ? <AssistantMessage key={row.id} row={row} animate={motion && revealingId === row.id}
+          onComplete={finishReply} onDestination={navigateFromReply}
+          onSuggest={!flow && !pending && row.id === messages.at(-1)?.id ? sendSuggestion : undefined} /> : <View key={row.id} style={styles.userRow}>
           <View style={[styles.bubble, styles.userBubble, { backgroundColor: colors.primaryStrong }]}>
             <Text selectable style={[styles.message, { color: colors.onPrimary }]}>{row.content}</Text>
           </View>
@@ -168,7 +213,7 @@ function PatinhoChat({ admin, onOpenChange }: Props) {
             </Pressable>}
           </View>}
         </View>)}
-        {pending && <TypingIndicator />}
+        {pending && <TypingIndicator motion={motion} />}
         {admin && !flow && !pending && <View style={styles.quickActions}>
           {shortcuts.map(({ label, action, icon }) => <QuickAction key={action} label={label} icon={icon} disabled={pending} onPress={() => {
             void run(async () => { setInput(''); append('user', label); await workflow.start(action); });
@@ -233,31 +278,103 @@ function AssistantBubble({ children }: React.PropsWithChildren) {
   </View>;
 }
 
-function TypingIndicator() {
-  const { colors } = useTheme();
-  const progress = useRef(new Animated.Value(0)).current;
+function usePatinhoMotion() {
+  const [motion, setMotion] = useState(false);
   useEffect(() => {
     let mounted = true;
-    const animation = Animated.loop(Animated.timing(progress, {
-      toValue: 1, duration: 1040, easing: Easing.linear, useNativeDriver: Platform.OS !== 'web', isInteraction: false,
-    }));
-    function syncMotion(reduced: boolean) {
-      if (!mounted) return;
-      animation.stop();
-      animation.reset();
-      if (!reduced) animation.start();
-    }
+    const syncMotion = (reduced: boolean) => { if (mounted) setMotion(!reduced); };
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+      const query = window.matchMedia('(prefers-reduced-motion: reduce)');
       const listener = (event: MediaQueryListEvent) => syncMotion(event.matches);
-      syncMotion(motion.matches);
-      motion.addEventListener('change', listener);
-      return () => { animation.stop(); motion.removeEventListener('change', listener); };
+      syncMotion(query.matches);
+      query.addEventListener('change', listener);
+      return () => query.removeEventListener('change', listener);
     }
-    const motion = AccessibilityInfo.addEventListener('reduceMotionChanged', syncMotion);
+    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', syncMotion);
     void AccessibilityInfo.isReduceMotionEnabled().then(syncMotion).catch(() => {});
-    return () => { mounted = false; animation.stop(); motion.remove(); };
-  }, [progress]);
+    return () => { mounted = false; subscription.remove(); };
+  }, []);
+  return motion;
+}
+
+function usePatinhoLoop(motion: boolean, duration: number) {
+  const progress = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (!motion) return;
+    const animation = Animated.loop(Animated.timing(progress, {
+      toValue: 1, duration, easing: Easing.linear, useNativeDriver: Platform.OS !== 'web', isInteraction: false,
+    }));
+    animation.start();
+    return () => { animation.stop(); progress.setValue(0); };
+  }, [progress, motion, duration]);
+  return progress;
+}
+
+function PatinhoLauncher({ bottom, motion, onPress }: { bottom: number; motion: boolean; onPress: () => void }) {
+  const { colors } = useTheme();
+  const progress = usePatinhoLoop(motion, 3900);
+  const opacity = progress.interpolate({ inputRange: [0, 0.1, 0.45, 1], outputRange: [0, 0.6, 0, 0] });
+  const scale = progress.interpolate({ inputRange: [0, 0.45, 1], outputRange: [1, 1.42, 1.42] });
+  return <Pressable accessibilityRole="button" accessibilityLabel="Conversar com o Patinho" onPress={onPress}
+    style={({ pressed }) => [styles.launcher, { bottom, transform: [{ scale: pressed ? 0.94 : 1 }] }]}>
+    {motion && <Animated.View pointerEvents="none" accessible={false} style={[styles.pulse, { borderColor: colors.primary, opacity, transform: [{ scale }] }]} />}
+    <PatinhoAvatar size="launcher" />
+    <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.launcherBadge}>
+      <MessageCircle size={12} color="#fff0df" strokeWidth={2.3} />
+    </View>
+  </Pressable>;
+}
+
+function AssistantMessage({ row, animate, onComplete, onDestination, onSuggest }: {
+  row: ChatRow; animate: boolean; onComplete: (id: number) => void; onDestination: (target: PatinhoDestination) => void;
+  onSuggest?: (content: string) => void;
+}) {
+  const { colors } = useTheme();
+  const characters = useMemo(() => Array.from(row.content), [row.content]);
+  const [visibleCharacters, setVisibleCharacters] = useState(1);
+  useEffect(() => {
+    if (!animate) return;
+    const started = performance.now();
+    const duration = Math.min(3300, Math.max(430, characters.length * 16));
+    const timer = setInterval(() => {
+      const fraction = Math.min(1, (performance.now() - started) / duration);
+      setVisibleCharacters(Math.max(1, Math.ceil(fraction * characters.length)));
+      if (fraction === 1) { clearInterval(timer); onComplete(row.id); }
+    }, 28);
+    return () => clearInterval(timer);
+  }, [animate, characters, onComplete, row.id]);
+
+  return <View style={styles.replyGroup}>
+    <AssistantBubble>
+      <Text selectable={!animate} accessibilityLabel={row.content} style={[styles.message, { color: colors.text }]}>
+        {animate ? characters.slice(0, visibleCharacters).join('') : row.content}
+        {animate && <Text style={{ color: colors.primary }}> ▏</Text>}
+      </Text>
+    </AssistantBubble>
+    {!animate && onSuggest && !!row.suggestedReplies?.length && <View style={[styles.suggestions, styles.replySuggestions]}>
+      {row.suggestedReplies.map(label => <ChoiceButton key={label} label={label} disabled={false} onPress={() => onSuggest(label)} />)}
+    </View>}
+    {!animate && !!row.links?.length && <View style={styles.replyLinks}>
+      {row.links.map(link => {
+        const Icon = destinationIcons[link.destination.kind];
+        return <Pressable key={`${link.destination.kind}:${'id' in link.destination ? link.destination.id : ''}`}
+          accessibilityRole="button" accessibilityLabel={link.detail ? `${link.label}, ${link.detail}` : link.label} onPress={() => onDestination(link.destination)}
+          style={({ pressed }) => [styles.replyLink, { borderColor: colors.brandBorder, backgroundColor: pressed ? colors.primarySoft : colors.surface }]}>
+          <View style={[styles.actionIcon, { backgroundColor: colors.primarySoft }]}><Icon size={16} color={colors.primary} /></View>
+          <View style={styles.replyLinkCopy}>
+            <Text style={[styles.actionLabel, { flex: 0, color: colors.text }]}>{link.label}</Text>
+            {!!link.detail && <Text style={[styles.replyDetail, { color: colors.muted }]}>{link.detail}</Text>}
+          </View>
+          <ArrowUpRight size={16} color={colors.primary} strokeWidth={1.8} />
+        </Pressable>;
+      })}
+    </View>}
+  </View>;
+}
+
+function TypingIndicator({ motion }: { motion: boolean }) {
+  const { colors } = useTheme();
+  const progress = usePatinhoLoop(motion, 1040);
   return <AssistantBubble>
     <View role="status" accessibilityLiveRegion="polite" accessibilityLabel="Patinho está digitando" style={styles.typing}>
       <Text style={[styles.typingLabel, { color: colors.muted }]}>Digitando</Text>
@@ -315,6 +432,7 @@ const styles = StyleSheet.create({
   launcher: { position: 'absolute', right: 16, zIndex: 12, width: 62, height: 62, borderRadius: 31,
     backgroundColor: '#71182c', elevation: 9, shadowColor: '#2e0712', shadowOpacity: 0.45,
     shadowRadius: 12, shadowOffset: { width: 0, height: 5 } },
+  pulse: { ...StyleSheet.absoluteFill, borderRadius: 31, borderWidth: 1.5 },
   avatar: { width: 46, height: 46, borderRadius: 23, borderWidth: 1, borderColor: '#ed9e9e90',
     alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   avatarRing: { ...StyleSheet.absoluteFill, margin: 3, borderRadius: 99, borderWidth: 1, borderColor: '#ffdaaf40' },
@@ -325,7 +443,7 @@ const styles = StyleSheet.create({
   launcherRing: { margin: 4 },
   launcherImage: { width: 56, height: 56, marginTop: 3 },
   launcherBadge: { position: 'absolute', right: -1, bottom: -1, width: 23, height: 23, borderRadius: 12,
-    backgroundColor: '#fff0df', borderWidth: 2, borderColor: '#65162a', alignItems: 'center', justifyContent: 'center' },
+    backgroundColor: '#8d2639', borderWidth: 1.5, borderColor: '#f2b3b1', alignItems: 'center', justifyContent: 'center' },
   thread: { gap: 12, paddingBottom: 6 },
   welcomeTitle: { fontSize: 17, fontWeight: '800', lineHeight: 23 },
   supportText: { fontSize: 14, lineHeight: 20 },
@@ -335,6 +453,13 @@ const styles = StyleSheet.create({
     minHeight: 50, borderWidth: 1, borderRadius: 13, paddingHorizontal: 10, paddingVertical: 7 },
   actionIcon: { width: 30, height: 30, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
   actionLabel: { flex: 1, fontSize: 13, fontWeight: '700', lineHeight: 18 },
+  replyGroup: { gap: 6 },
+  replySuggestions: { marginLeft: 37 },
+  replyLinks: { marginLeft: 37, gap: 6 },
+  replyLink: { flexDirection: 'row', alignItems: 'center', gap: 9, borderWidth: 1, borderRadius: 13,
+    paddingHorizontal: 10, paddingVertical: 8, minHeight: 46 },
+  replyLinkCopy: { flex: 1, minWidth: 0, gap: 1 },
+  replyDetail: { fontSize: 12, lineHeight: 17 },
   composer: { flexDirection: 'row', alignItems: 'flex-end', gap: 5, padding: 5, borderWidth: 1, borderRadius: 19 },
   input: { flex: 1, minWidth: 0, minHeight: 44, maxHeight: 112, borderRadius: 13,
     paddingHorizontal: 9, paddingVertical: 10, fontSize: 16, lineHeight: 22, textAlignVertical: 'top' },
@@ -354,7 +479,7 @@ const styles = StyleSheet.create({
   dots: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   dot: { width: 5, height: 5, borderRadius: 3 },
   suggestions: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
-  suggestion: { borderRadius: 20, borderWidth: 1, paddingHorizontal: 11, paddingVertical: 9 },
+  suggestion: { minHeight: 44, justifyContent: 'center', borderRadius: 20, borderWidth: 1, paddingHorizontal: 12, paddingVertical: 8 },
   preview: { borderWidth: 1, borderRadius: 14, padding: 12, gap: 9 },
   stockRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 5, borderTopWidth: 1 },
   image: { width: '100%', height: 210, borderRadius: 10 },

@@ -3,6 +3,7 @@ import { env } from '../config/env.js';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import { createPatinhoService, generatePatinhoCover, patinhoArticleInput } from '../services/patinho.service.js';
+import { readPatinhoCatalog } from '../services/patinho-catalog.js';
 import { createRateLimiter } from '../http/rate-limit.js';
 import { AppError } from '../lib/errors.js';
 import { clubCatalog } from '../models/match-inventory.js';
@@ -49,7 +50,8 @@ export function createPatinhoController(service) {
   async function chat({ req, user, body }, admin) {
     const allowed = admin ? adminLimit(user.id) : fanLimit(req.ip || req.socket.remoteAddress || 'unknown');
     if (!allowed || !(admin ? staffBudget : publicBudget)('all')) throw new AppError(429, 'PATINHO_LIMIT', 'Muitas perguntas seguidas. Aguarde alguns minutos.');
-    return { data: await service.chat(body, admin) };
+    const signedIn = !admin && !!user?.active && ['USER', 'ADMIN'].includes(user.role);
+    return { data: await service.chat(body, admin, { signedIn }) };
   }
 
   return {
@@ -92,19 +94,5 @@ export function createPatinhoController(service) {
 export const patinhoController = createPatinhoController(createPatinhoService({
   apiKey: env.OPENAI_API_KEY,
   model: env.OPENAI_ASSISTANT_MODEL,
-  async publicContext() {
-    const now = new Date();
-    const [articles, matches] = await Promise.all([
-      db.newsArticle.findMany({
-        where: { tenantSlug: env.TENANT_SLUG, publishedAt: { lte: now } },
-        orderBy: { publishedAt: 'desc' }, take: 5, select: { title: true, summary: true },
-      }),
-      db.match.findMany({
-        where: { ...clubCatalog(env.TENANT_SLUG), published: true, startsAt: { gt: now } },
-        orderBy: { startsAt: 'asc' }, take: 5,
-        select: { homeTeam: true, awayTeam: true, stadium: true, startsAt: true },
-      }),
-    ]);
-    return `As datas da agenda estão em UTC. Use o fuso America/Fortaleza ao informar horários.\nPróximos jogos publicados: ${JSON.stringify(matches)}\nNotícias publicadas mais recentes: ${JSON.stringify(articles)}`;
-  },
+  readCatalog: input => readPatinhoCatalog(db, env.TENANT_SLUG, input),
 }));

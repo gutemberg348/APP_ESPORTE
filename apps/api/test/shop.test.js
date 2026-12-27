@@ -9,6 +9,7 @@ import { PrismaClient } from '../generated/client/index.js';
 import { createShopStore } from '../src/models/shop.store.js';
 import { createShopSkuStore } from '../src/models/shop-sku.store.js';
 import { createAsaasStore } from '../src/models/asaas.store.js';
+import { readPatinhoCatalog } from '../src/services/patinho-catalog.js';
 import * as schema from '../src/validators/shop.js';
 import { createShippingProvider } from '../src/shipping/providers.js';
 import { routes } from '../src/routes/index.js';
@@ -25,6 +26,7 @@ test('shop schemas reject forged totals, invalid contacts, links and duplicate v
   const variantId = randomUUID();
   assert.equal(schema.cartSchema.safeParse({ items: [{ variantId, quantity: 1 }, { variantId, quantity: 2 }], deliveryMethod: 'PICKUP' }).success, false);
   assert.equal(schema.cartSchema.safeParse({ items: [{ variantId, quantity: 1 }], deliveryMethod: 'DELIVERY', postalCode: '123' }).success, false);
+  assert.equal(schema.catalogQuerySchema.safeParse({ productId: 'qualquer-produto' }).success, false);
 });
 test('shipping adapter sends only server-side catalog data and filters unavailable or invalid services', async () => {
   let sent;
@@ -128,6 +130,11 @@ test('shop lifecycle conserves inventory, immutable receipts, reservations and r
     await assert.rejects(store.reserve(user.id, { ...body, recipient: 'Nome alterado' }), { code: 'SHOP_OPERATION_CONFLICT' });
     const list = await store.products({ limit: 100, offset: 0 }, false), item = list.items.find((row) => row.id === value.id);
     assert.equal(Object.hasOwn(item, 'costCents'), false); assert.equal(Object.hasOwn(item.variants[0], 'stock'), false); assert.equal(item.variants[0].available, 1);
+    const exact = await store.products(schema.catalogQuerySchema.parse({ productId: value.id, limit: '1' }), false);
+    assert.deepEqual(exact.items, [item]);
+    const { products } = await readPatinhoCatalog(db, 'esporte', { message: 'Tem camisa oficial vermelha?', history: [], signedIn: true });
+    const suggestion = products.find(row => row.id === value.id);
+    assert.deepEqual(suggestion, { id: value.id, name: value.name, category: value.category, priceCents: value.priceCents, variants: [{ label: value.variants[0].label }] });
     assert.equal(Object.hasOwn(order.items[0], 'costCents'), false); assert.equal(Object.hasOwn(order, 'requestHash'), false);
     await assert.rejects(purchase(value, { buyer: other, quantity: 2 }), { code: 'SHOP_OUT_OF_STOCK' });
     assert.equal((await store.orders(other.id, { limit: 25, offset: 0 })).items.some((row) => row.id === order.id), false);
@@ -235,6 +242,7 @@ test('shop lifecycle conserves inventory, immutable receipts, reservations and r
     const value = await product(), { order } = await purchase(value);
     await store.archive(admin.id, { id: value.id, version: value.version, reason: 'Descontinuado' });
     assert.equal((await store.products({ limit: 100, offset: 0 }, true)).items.some((row) => row.id === value.id), false);
+    assert.deepEqual((await store.products(schema.catalogQuerySchema.parse({ productId: value.id }), false)).items, []);
     assert.ok(await db.shopOrder.findUnique({ where: { id: order.id } }));
     const otherProduct = await product();
     await assert.rejects(store.saveProduct(admin.id, { ...schema.productSchema.parse(baseProduct), id: otherProduct.id, version: 99 }), { code: 'SHOP_STALE' });

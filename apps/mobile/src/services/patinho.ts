@@ -2,19 +2,21 @@ import { request } from './api';
 
 export type PatinhoMessage = { role: 'user' | 'assistant'; content: string };
 export type PatinhoAction = 'news' | 'product' | 'report' | 'ticket';
+export type PatinhoDestination = { kind: 'tickets' | 'orders' | 'plans' | 'shop' | 'news' } | { kind: 'match' | 'product'; id: string };
+export type PatinhoLink = { label: string; detail?: string; destination: PatinhoDestination };
 export type TicketReportPeriod = 'today' | 'week' | 'all';
 export type PatinhoTicketReport = {
   range: TicketReportPeriod; onlineIssued: number; onlineUsed: number; counterIssued: number; counterUsed: number;
   onlineGrossCents: number; onlineRefundedCents: number; counterPaidCents: number;
 };
-type PatinhoReply = { message: string; action?: PatinhoAction | null };
+type PatinhoReply = { message: string; action?: PatinhoAction | null; links?: PatinhoLink[]; suggestedReplies?: string[] };
 export type PatinhoStockVariant = { label: string; initialStock: number };
 
 export const patinhoApi = {
   status: () => request<{ enabled: boolean }>('/assistant'),
-  chat: (message: string, history: PatinhoMessage[], adminToken?: string) => request<PatinhoReply>(
-    adminToken ? '/admin/assistant' : '/assistant',
-    { method: 'POST', token: adminToken, body: { message, history }, timeoutMs: 32000 },
+  chat: (message: string, history: PatinhoMessage[], { token, admin = false }: { token?: string; admin?: boolean } = {}) => request<PatinhoReply>(
+    admin ? '/admin/assistant' : '/assistant',
+    { method: 'POST', token, body: { message, history }, timeoutMs: 32000 },
   ),
   article: (token: string, body: { title: string; subject: string; revision?: string }) =>
     request<{ summary: string; body: string }>('/admin/assistant/article', { method: 'POST', token, body, timeoutMs: 32000 }),

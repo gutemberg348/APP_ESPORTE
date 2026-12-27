@@ -13,8 +13,10 @@ import { Crest } from '../components/Crest';
 import { Text } from '../components/Typography';
 import { useSession } from '../providers/SessionProvider';
 import { useCardToken } from '../hooks/useCardToken';
+import { useClubTabInset } from '../navigation/ClubTabs';
 export function CardScreen({ onPlans }: { onPlans: () => void }) {
   const { tone, colors } = useTheme();
+  const tabInset = useClubTabInset();
   const { member, demoMode, token, updateMember } = useSession();
   const { height, width } = useWindowDimensions();
   const membership = member?.membership;
@@ -49,7 +51,7 @@ export function CardScreen({ onPlans }: { onPlans: () => void }) {
     animation.start(); shine.start(); return () => { animation.stop(); shine.stop(); };
   }, [scan, glow, reduceMotion]);
 
-  return <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1, paddingHorizontal: width <= 360 ? 18 : 22, paddingTop: compact ? 4 : 10, paddingBottom: compact ? 12 : 16, gap: 16, justifyContent: 'center' }}>
+  return <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1, paddingHorizontal: width <= 360 ? 18 : 22, paddingTop: compact ? 4 : 10, paddingBottom: (compact ? 12 : 16) + tabInset, gap: 16, justifyContent: 'center' }}>
     <LinearGradient colors={[tone('#103c2b'), tone('#072017'), tone('#020704')]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={{ width: '100%', flex: 1, minHeight: active ? 560 : 520, overflow: 'hidden', borderRadius: compact ? 25 : 28, padding: compact ? 18 : 24, borderWidth: 1, borderColor: '#aa994e66', justifyContent: 'space-between' }}>
       <Animated.View pointerEvents="none" style={{ position: 'absolute', top: -100, bottom: -100, left: -100, width: 130, transform: [{ translateX: glow.interpolate({ inputRange: [0, 1], outputRange: [-50, width + 130] }) }, { rotate: '24deg' }], opacity: 0.12 }}><LinearGradient colors={['#ffffff00', '#f5c66d66', '#ffffff00']} style={{ flex: 1 }} /></Animated.View>
       <View pointerEvents="none" style={{ position: 'absolute', top: 0, right: 0, opacity: 0.035, width: '65%', height: '65%', alignItems: 'center', justifyContent: 'center' }}><Crest size={190} height={245} /></View>

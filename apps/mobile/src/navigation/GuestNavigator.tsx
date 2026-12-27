@@ -22,6 +22,7 @@ import { useTheme } from '../theme/ThemeProvider';
 import { matchDate } from '../utils/format';
 import { ClubTabs } from './ClubTabs';
 import { PatinhoAssistant } from '../components/PatinhoAssistant';
+import type { PatinhoDestination } from '../services/patinho';
 
 type AuthMode = 'login' | 'register';
 const authPaths = { login: '/entrar', register: '/cadastro' } as const;
@@ -32,7 +33,7 @@ export function browserAuthMode(): AuthMode | null {
   return path === authPaths.login ? 'login' : path === authPaths.register ? 'register' : null;
 }
 
-export function GuestNavigator({ launching }: { launching: boolean }) {
+export function GuestNavigator({ launching, onContinueAfterSignIn }: { launching: boolean; onContinueAfterSignIn: (target: PatinhoDestination | null) => void }) {
   const { colors, isDark } = useTheme();
   const { socialError } = useSession();
   const [auth, setAuth] = useState<AuthMode | null>(() => browserAuthMode() || (socialError ? 'login' : null));
@@ -40,6 +41,7 @@ export function GuestNavigator({ launching }: { launching: boolean }) {
   const [patinhoOpen, setPatinhoOpen] = useState(false);
   const [tab, setTab] = useState<'home' | 'news'>('home');
   const [publicPage, setPublicPage] = useState<'matches' | 'tv' | 'stadium' | null>(null);
+  const [focusedMatchId, setFocusedMatchId] = useState<string | null>(null);
   const [matches, setMatches] = useState<Match[]>([]);
   const [matchStatus, setMatchStatus] = useState<'loading' | 'unavailable' | undefined>('loading');
   const [matchAttempt, setMatchAttempt] = useState(0);
@@ -74,14 +76,18 @@ export function GuestNavigator({ launching }: { launching: boolean }) {
 
   useEffect(() => {
     if (Platform.OS === 'web') {
-      const onBack = () => { dismissPrompt(); setAuth(browserAuthMode()); };
+      const onBack = () => {
+        const next = browserAuthMode();
+        if (!next) onContinueAfterSignIn(null);
+        dismissPrompt(); setAuth(next);
+      };
       window.addEventListener('popstate', onBack);
       return () => window.removeEventListener('popstate', onBack);
     }
     if (!auth) return;
     const listener = BackHandler.addEventListener('hardwareBackPress', () => { goHome(); return true; });
     return () => listener.remove();
-  }, [auth]);
+  }, [auth, onContinueAfterSignIn]);
 
   function dismissPrompt() {
     setPrompt('dismissed');
@@ -99,6 +105,7 @@ export function GuestNavigator({ launching }: { launching: boolean }) {
 
   function goHome() {
     dismissPrompt();
+    onContinueAfterSignIn(null);
     if (Platform.OS === 'web' && browserAuthMode()) {
       if (window.history.state?.clubAuth) { window.history.back(); return; }
       window.history.replaceState(null, '', '/');
@@ -106,11 +113,35 @@ export function GuestNavigator({ launching }: { launching: boolean }) {
     setAuth(null);
   }
 
+  function showMatches(id: string | null = null) {
+    setFocusedMatchId(id);
+    setMatchStatus('loading');
+    setMatchAttempt(value => value + 1);
+    setPublicPage('matches');
+  }
+
+  function signInFor(target: PatinhoDestination) {
+    setPublicPage(null);
+    onContinueAfterSignIn(target);
+    openAuth('login');
+  }
+
+  function openPatinhoDestination(target: PatinhoDestination) {
+    switch (target.kind) {
+      case 'tickets': showMatches(); break;
+      case 'match': showMatches(target.id); break;
+      case 'news': dismissPrompt(); setTab('news'); break;
+      default: signInFor(target);
+    }
+  }
+
   function openFeature(name: string) {
     if (name === club.tvName) setPublicPage('tv');
-    else if (name === 'Tabela') setPublicPage('matches');
+    else if (name === 'Tabela') showMatches();
     else setPrompt('open');
   }
+
+  const visibleMatches = focusedMatchId ? matches.filter(match => match.id === focusedMatchId) : matches;
 
   return <View style={styles.fill}>
     <BlurTargetView ref={blurTarget} style={[styles.fill, auth && styles.hidden]}
@@ -128,16 +159,20 @@ export function GuestNavigator({ launching }: { launching: boolean }) {
           <Text style={{ color: colors.onPrimary, fontWeight: '700', fontSize: 13 }}>Entrar</Text>
         </Pressable>
       </View>
-      {tab === 'news' ? <NewsScreen visible={!auth && !showPrompt} /> : <HomeContent scrollRef={homeScroll} match={matches[0]} matchStatus={matchStatus}
-        onTicket={() => setPrompt('open')} onStadium={() => setPublicPage('stadium')} onFeature={openFeature} />}
       <ClubTabs active={tab} onChange={next => {
         if (next === 'home' || next === 'news') {
           if (next === 'home' && tab === 'home') homeScroll.current?.scrollTo({ y: 0 });
           setTab(next);
         } else setPrompt('open');
-      }} />
+      }}>
+        {tab === 'news' ? <NewsScreen visible={!auth && !showPrompt} /> : <HomeContent scrollRef={homeScroll} match={matches[0]} matchStatus={matchStatus}
+          onTicket={() => setPrompt('open')} onStadium={() => setPublicPage('stadium')} onFeature={openFeature} />}
+      </ClubTabs>
     </BlurTargetView>
-    {!auth && !publicPage && !showPrompt && <PatinhoAssistant onOpenChange={setPatinhoOpen} />}
+    <PatinhoAssistant showLauncher={!auth && !publicPage && !showPrompt} onDestination={openPatinhoDestination} onOpenChange={opened => {
+      setPatinhoOpen(opened);
+      if (opened) dismissPrompt();
+    }} />
     {auth && <LoginScreen registering={auth === 'register'} onToggle={() => openAuth(auth === 'register' ? 'login' : 'register')} onBack={goHome} />}
     {showPrompt && <>
       <BlurView pointerEvents="none" blurTarget={blurTarget} blurMethod="dimezisBlurView"
@@ -149,11 +184,13 @@ export function GuestNavigator({ launching }: { launching: boolean }) {
     {publicPage === 'matches' && <Sheet visible centered title="Próximos jogos" onClose={() => setPublicPage(null)}>
       {matchStatus === 'loading' && <Text style={{ color: colors.muted }}>Carregando jogos…</Text>}
       {matchStatus === 'unavailable' && <Button secondary label="Atualizar jogos" onPress={() => setMatchAttempt(value => value + 1)} />}
-      {!matchStatus && !matches.length && <Text style={{ color: colors.muted }}>Os próximos jogos aparecem aqui assim que o clube publicar.</Text>}
-      {matches.map(match => <Panel key={match.id} style={styles.match}>
+      {!matchStatus && !visibleMatches.length && <Text style={{ color: colors.muted }}>{focusedMatchId ? 'Esta partida não está mais na agenda.' : 'Os próximos jogos aparecem aqui assim que o clube publicar.'}</Text>}
+      {!matchStatus && visibleMatches.map(match => <Panel key={match.id} style={styles.match}>
         <Text heading style={{ color: colors.text, fontWeight: '800' }}>{match.homeTeam} × {match.awayTeam}</Text>
         <Text style={{ color: colors.muted, fontSize: 13 }}>{matchDate(match.startsAt)} · {match.stadium}</Text>
+        <Button secondary label="Entrar para ver ingressos" onPress={() => signInFor({ kind: 'match', id: match.id })} />
       </Panel>)}
+      {focusedMatchId && <Button secondary label="Ver todos os jogos" onPress={() => setFocusedMatchId(null)} />}
     </Sheet>}
   </View>;
 }

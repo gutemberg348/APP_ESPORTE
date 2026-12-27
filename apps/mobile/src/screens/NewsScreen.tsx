@@ -11,6 +11,7 @@ import { Text } from '../components/Typography';
 import { Button } from '../components/ui';
 import { newsApi } from '../services/news';
 import { useTheme } from '../theme/ThemeProvider';
+import { useClubTabInset } from '../navigation/ClubTabs';
 
 const date = new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'America/Fortaleza' });
 
@@ -53,6 +54,7 @@ function NewsStory({ item, height, playing, onOpen, onNext }: {
 
 function FullArticle({ preview, visible, onClose }: { preview: NewsPreview; visible: boolean; onClose: () => void }) {
   const { colors } = useTheme();
+  const tabInset = useClubTabInset();
   const [article, setArticle] = useState<NewsArticle>();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -77,7 +79,7 @@ function FullArticle({ preview, visible, onClose }: { preview: NewsPreview; visi
     <Pressable onPress={onClose} accessibilityRole="button" style={styles.back}>
       <ArrowLeft size={20} color={colors.primary} /><Text style={{ color: colors.text, fontSize: 14, fontWeight: '700' }}>Voltar às notícias</Text>
     </Pressable>
-    <ScrollView contentContainerStyle={styles.article}>
+    <ScrollView contentContainerStyle={[styles.article, { paddingBottom: 30 + tabInset }]}>
       <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '700' }}>{date.format(new Date(item.publishedAt))}</Text>
       <Text heading accessibilityRole="header" style={[styles.articleTitle, { color: colors.text }]}>{item.title}</Text>
       <Text style={[styles.lead, { color: colors.muted }]}>{item.summary}</Text>
@@ -93,6 +95,7 @@ function FullArticle({ preview, visible, onClose }: { preview: NewsPreview; visi
 
 export function NewsScreen({ visible = true }: { visible?: boolean }) {
   const { colors } = useTheme();
+  const tabInset = useClubTabInset();
   const reduced = useReducedMotion();
   const [height, setHeight] = useState(0);
   const [items, setItems] = useState<NewsPreview[]>([]);
@@ -151,7 +154,7 @@ export function NewsScreen({ visible = true }: { visible?: boolean }) {
   }
 
   return <View style={styles.screen}>
-    <View style={styles.screen} aria-hidden={!!open} accessibilityElementsHidden={!!open} importantForAccessibility={open ? 'no-hide-descendants' : 'auto'}>
+    <View style={[styles.screen, { marginBottom: tabInset }]} aria-hidden={!!open} accessibilityElementsHidden={!!open} importantForAccessibility={open ? 'no-hide-descendants' : 'auto'}>
       <View style={styles.header}>
         <Text heading accessibilityRole="header" style={[styles.heading, { color: colors.text }]}>Notícias</Text>
         {!!items[active + 1] && <View style={styles.hint}><ArrowDown size={14} color={colors.muted} /><Text style={{ color: colors.muted, fontSize: 12 }}>Role para avançar</Text></View>}
