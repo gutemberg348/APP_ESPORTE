@@ -10,7 +10,8 @@ import { StadiumModal } from '../components/StadiumModal';
 import { Text } from '../components/Typography';
 import { WelcomeDialog } from '../components/WelcomeDialog';
 import { ThemeButton } from '../components/admin/AdminControls';
-import { Button, Panel } from '../components/ui';
+import { Button } from '../components/ui';
+import { MatchTicketCard } from '../components/MatchTicketCard';
 import { club } from '../config/club';
 import { useSession } from '../providers/SessionProvider';
 import { HomeContent } from '../screens/HomeScreen';
@@ -19,7 +20,8 @@ import { NewsScreen } from '../screens/NewsScreen';
 import { clubApi } from '../services/club';
 import { captureInitialInvitation, readInvitation } from '../services/invitation';
 import { useTheme } from '../theme/ThemeProvider';
-import { matchDate } from '../utils/format';
+import { useServerClock } from '../hooks/useServerClock';
+import { matchSaleState } from '../utils/ticket-state';
 import { ClubTabs } from './ClubTabs';
 import { PatinhoAssistant } from '../components/PatinhoAssistant';
 import type { PatinhoDestination } from '../services/patinho';
@@ -43,6 +45,7 @@ export function GuestNavigator({ launching, onContinueAfterSignIn }: { launching
   const [publicPage, setPublicPage] = useState<'matches' | 'tv' | 'stadium' | null>(null);
   const [focusedMatchId, setFocusedMatchId] = useState<string | null>(null);
   const [matches, setMatches] = useState<Match[]>([]);
+  const { now } = useServerClock(matches[0]?.serverTime);
   const [matchStatus, setMatchStatus] = useState<'loading' | 'unavailable' | undefined>('loading');
   const [matchAttempt, setMatchAttempt] = useState(0);
   const blurTarget = useRef<React.ComponentRef<typeof View>>(null);
@@ -185,11 +188,8 @@ export function GuestNavigator({ launching, onContinueAfterSignIn }: { launching
       {matchStatus === 'loading' && <Text style={{ color: colors.muted }}>Carregando jogos…</Text>}
       {matchStatus === 'unavailable' && <Button secondary label="Atualizar jogos" onPress={() => setMatchAttempt(value => value + 1)} />}
       {!matchStatus && !visibleMatches.length && <Text style={{ color: colors.muted }}>{focusedMatchId ? 'Esta partida não está mais na agenda.' : 'Os próximos jogos aparecem aqui assim que o clube publicar.'}</Text>}
-      {!matchStatus && visibleMatches.map(match => <Panel key={match.id} style={styles.match}>
-        <Text heading style={{ color: colors.text, fontWeight: '800' }}>{match.homeTeam} × {match.awayTeam}</Text>
-        <Text style={{ color: colors.muted, fontSize: 13 }}>{matchDate(match.startsAt)} · {match.stadium}</Text>
-        <Button secondary label="Entrar para ver ingressos" onPress={() => signInFor({ kind: 'match', id: match.id })} />
-      </Panel>)}
+      {!matchStatus && visibleMatches.map(match => <MatchTicketCard key={match.id} match={match} now={now}
+        purchaseLabel="Entrar para comprar" onChoose={matchSaleState(match, now).canBuy ? () => signInFor({ kind: 'checkout', id: match.id }) : undefined} />)}
       {focusedMatchId && <Button secondary label="Ver todos os jogos" onPress={() => setFocusedMatchId(null)} />}
     </Sheet>}
   </View>;
@@ -201,5 +201,4 @@ const styles = StyleSheet.create({
   header: { minHeight: 74, paddingHorizontal: 14, paddingVertical: 10, gap: 7, flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1 },
   clubName: { flex: 1, minWidth: 0, gap: 2 },
   signIn: { minHeight: 44, paddingHorizontal: 10, borderRadius: 13, flexDirection: 'row', alignItems: 'center', gap: 5 },
-  match: { padding: 14, gap: 4 },
 });

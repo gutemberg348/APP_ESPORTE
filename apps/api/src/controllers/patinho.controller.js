@@ -47,11 +47,12 @@ export function createPatinhoController(service) {
   const coverBudget = createRateLimiter({ max: 8, windowMs: 60 * 60000 });
   const coverJobs = new Map();
 
-  async function chat({ req, user, body }, admin) {
+  async function chat({ req, user, body, url }, admin) {
     const allowed = admin ? adminLimit(user.id) : fanLimit(req.ip || req.socket.remoteAddress || 'unknown');
     if (!allowed || !(admin ? staffBudget : publicBudget)('all')) throw new AppError(429, 'PATINHO_LIMIT', 'Muitas perguntas seguidas. Aguarde alguns minutos.');
     const signedIn = !admin && !!user?.active && ['USER', 'ADMIN'].includes(user.role);
-    return { data: await service.chat(body, admin, { signedIn }) };
+    const checkoutEnabled = !admin && url?.searchParams.get('checkout') === '1';
+    return { data: await service.chat(body, admin, { signedIn, checkoutEnabled }) };
   }
 
   return {

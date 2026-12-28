@@ -13,6 +13,7 @@ import { useSession } from '../providers/SessionProvider';
 import { useClub } from '../providers/ClubProvider';
 import { clubApi } from '../services/club';
 import { useServerClock } from '../hooks/useServerClock';
+import { matchDate } from '../utils/format';
 import { activeTicket, matchSaleState, ticketStatus, type TicketSection } from '../utils/ticket-state';
 
 export function TicketsScreen({ onBack, initialSection = 'catalog', matchRequest, onMatchRequestHandled }: {
@@ -63,7 +64,7 @@ export function TicketsScreen({ onBack, initialSection = 'catalog', matchRequest
   const openCount = matches.filter((item) => matchSaleState(item, now).canBuy).length;
   const query = search.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const visibleMatches = matches.filter((item) => {
-    const searchable = `${item.homeTeam} ${item.awayTeam} ${item.stadium} ${item.competition}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const searchable = `${item.homeTeam} ${item.awayTeam} ${item.stadium} ${item.competition} ${matchDate(item.startsAt)}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     return (!query || searchable.includes(query)) && (filter !== 'Vendas abertas' || matchSaleState(item, now).canBuy);
   });
   const visibleTickets = tickets.filter((ticket) => orderFilter === 'Todos' || (orderFilter === 'Ativos' ? ['PENDING', 'ISSUED'].includes(ticketStatus(ticket, now)) : !['PENDING', 'ISSUED'].includes(ticketStatus(ticket, now))));

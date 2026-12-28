@@ -24,7 +24,7 @@ import { ClubLoading } from '../components/ClubArrival';
 import { ClubOpening } from '../components/ClubOpening';
 import { ClubTabs } from './ClubTabs';
 import { PatinhoAssistant } from '../components/PatinhoAssistant';
-import type { PatinhoDestination } from '../services/patinho';
+import type { PatinhoCheckout, PatinhoDestination } from '../services/patinho';
 import { readPatinhoDestination, rememberPatinhoDestination } from './patinho-sign-in';
 import { GuestNavigator, browserAuthMode } from './GuestNavigator';
 import { NewsScreen } from '../screens/NewsScreen';
@@ -142,8 +142,10 @@ function MainNavigator({ initialDestination, onDestinationHandled }: { initialDe
   const [ticketSection, setTicketSection] = useState<TicketSection>('catalog');
   const [ticketMatch, setTicketMatch] = useState<{ id: string } | null>(null);
   const [shopProduct, setShopProduct] = useState<{ id: string } | null>(null);
+  const [chatCheckout, setChatCheckout] = useState<PatinhoCheckout | null>(null);
   const clearTicketMatch = useCallback(() => setTicketMatch(null), []);
   const clearShopProduct = useCallback(() => setShopProduct(null), []);
+  const clearChatCheckout = useCallback(() => setChatCheckout(null), []);
   const [stadium, setStadium] = useState(false);
   const [feature, setFeature] = useState<string | null>(null);
   const [partner, setPartner] = useState<Partner | null>(null);
@@ -185,6 +187,10 @@ function MainNavigator({ initialDestination, onDestinationHandled }: { initialDe
       case 'tickets': open('Ingressos'); break;
       case 'orders': open('Meus ingressos'); break;
       case 'match': open('Ingressos'); setTicketMatch({ id: target.id }); break;
+      case 'checkout':
+        if (demoMode) open('Ingressos');
+        else setChatCheckout(target);
+        break;
       case 'plans': open('Seja sócio'); break;
       case 'shop': open('Loja'); break;
       case 'product': open('Loja'); setShopProduct({ id: target.id }); break;
@@ -212,7 +218,8 @@ function MainNavigator({ initialDestination, onDestinationHandled }: { initialDe
     {error && data ? <Pressable onPress={() => void refresh()}><Text style={{ color: colors.danger, padding: 12, fontSize: 12 }}>{error} Toque para tentar novamente.</Text></Pressable> : null}
     <ClubTabs active={activeTab} onChange={selectTab}><View style={layout.fill}>{tab === 'news' && !school && !paymentPage ? <NewsScreen /> : !data ? <View style={[layout.center, { padding: 24, gap: 16 }]}>{loading ? <ClubLoading label="Carregando sua área…" /> : <><Text style={{ color: colors.danger, textAlign: 'center' }}>{error}</Text><Button label="Tentar novamente" onPress={() => void refresh()} /></>}</View> : paymentPage === 'membership' ? <MembershipScreen onBack={() => { setPaymentPage(null); void refresh(); }} /> : paymentPage === 'security' ? <SecurityScreen onBack={() => setPaymentPage(null)} /> : paymentPage === 'tickets' ? <TicketsScreen initialSection={ticketSection} matchRequest={ticketMatch} onMatchRequestHandled={clearTicketMatch} onBack={() => { clearTicketMatch(); setPaymentPage(null); }} /> : paymentPage === 'cashback' ? <CashbackScreen key={initialQr || 'wallet'} initialQr={initialQr} onBack={() => setPaymentPage(null)} /> : paymentPage === 'merchant' ? <MerchantScreen onBack={() => setPaymentPage(null)} onOpenSale={openSale} /> : school ? <SchoolScreen onBack={() => setSchool(false)} /> : tab === 'home' ? <HomeScreen onTicket={() => open('Ingressos')} onStadium={() => setStadium(true)} onFeature={open} /> : tab === 'benefits' ? <BenefitsScreen onBack={() => setTab('home')} onRefer={setReferral} onFeature={open} onPartner={setPartner} /> : tab === 'card' ? <CardScreen onPlans={() => open('Seja sócio')} /> : tab === 'shop' ? <ShopScreen productRequest={shopProduct} onProductRequestHandled={clearShopProduct} onBack={() => selectTab('home')} /> : tab === 'fanzone' ? <FanZoneScreen key={fanTab} initialTab={fanTab} onBack={() => setTab(fanBackTab)} onStadium={() => setStadium(true)} onFeature={open} /> : <ProfileScreen onFeature={open} />}</View>
     </ClubTabs>
-    <PatinhoAssistant guideToken={demoMode ? undefined : token ?? undefined} onDestination={openPatinhoDestination} />
+    <PatinhoAssistant guideToken={demoMode ? undefined : token ?? undefined} onDestination={openPatinhoDestination}
+      checkoutRequest={chatCheckout} onCheckoutHandled={clearChatCheckout} />
     {referral && <ReferralSheet kind={referral} onClose={() => setReferral(null)} />}{feature && <FeatureSheet key={feature} feature={feature} onClose={() => setFeature(null)} onNavigate={open} />}{partner && <PartnerSheet partner={partner} onClose={() => setPartner(null)} />}{stadium && <StadiumModal onClose={() => setStadium(false)} />}
   </View>;
 }

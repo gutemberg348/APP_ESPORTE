@@ -1,21 +1,27 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, Image, Keyboard, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { ArrowUp, ArrowUpRight, BarChart3, ChevronRight, CreditCard, MessageCircle, Newspaper, RotateCcw, ShoppingBag, Ticket, type LucideIcon } from 'lucide-react-native';
+import { AccessibilityInfo, ActivityIndicator, Animated, Easing, Image, Keyboard, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ArrowLeft, ArrowUp, ArrowUpRight, BarChart3, ChevronRight, CreditCard, MessageCircle, Newspaper, RotateCcw, ShoppingBag, Ticket, type LucideIcon } from 'lucide-react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import type { Match } from '@nacional/shared/types';
 import { useTheme } from '../theme/ThemeProvider';
 import { club } from '../config/club';
-import { patinhoApi, type PatinhoAction, type PatinhoDestination, type PatinhoLink, type PatinhoMessage } from '../services/patinho';
+import { patinhoApi, type PatinhoAction, type PatinhoCheckout, type PatinhoDestination, type PatinhoLink, type PatinhoMessage } from '../services/patinho';
+import { clubApi } from '../services/club';
 import { money } from '../utils/format';
 import { Text, TextInput } from './Typography';
 import { Sheet } from './Sheet';
 import { ProductImage } from './shop/ProductImage';
+import { TicketSheet } from './TicketSheet';
+import { Button, TextAction } from './ui';
 import { matchTitle, reportPeriods, usePatinhoWorkflow } from './usePatinhoWorkflow';
 
 type Props = {
   admin?: { token: string; onSaved: () => void };
   guideToken?: string;
   showLauncher?: boolean;
+  checkoutRequest?: PatinhoCheckout | null;
+  onCheckoutHandled?: () => void;
   onDestination?: (target: PatinhoDestination) => void;
   onOpenChange?: (open: boolean) => void;
 };
@@ -34,14 +40,14 @@ const suggestedQuestions = [
   { label: 'Quais camisas estão na loja?', icon: ShoppingBag },
 ];
 const destinationIcons: Record<PatinhoDestination['kind'], LucideIcon> = {
-  tickets: Ticket, orders: Ticket, match: Ticket, plans: CreditCard, shop: ShoppingBag, product: ShoppingBag, news: Newspaper,
+  tickets: Ticket, orders: Ticket, match: Ticket, checkout: Ticket, plans: CreditCard, shop: ShoppingBag, product: ShoppingBag, news: Newspaper,
 };
 
 export function PatinhoAssistant(props: Props) {
   return club.id === 'esporte' ? <PatinhoChat {...props} /> : null;
 }
 
-function PatinhoChat({ admin, guideToken, showLauncher = true, onDestination, onOpenChange }: Props) {
+function PatinhoChat({ admin, guideToken, showLauncher = true, checkoutRequest, onCheckoutHandled, onDestination, onOpenChange }: Props) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const motion = usePatinhoMotion();
@@ -52,6 +58,8 @@ function PatinhoChat({ admin, guideToken, showLauncher = true, onDestination, on
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [revealingId, setRevealingId] = useState<number | null>(null);
+  const [purchase, setPurchase] = useState<PatinhoCheckout | null>(null);
+  const [purchaseBusy, setPurchaseBusy] = useState(false);
   const openRef = useRef(false);
   const afterDismiss = useRef<PatinhoDestination | null>(null);
   const lock = useRef(false);
@@ -71,17 +79,40 @@ function PatinhoChat({ admin, guideToken, showLauncher = true, onDestination, on
     return () => { live = false; };
   }, []);
 
-  function show(opened: boolean) {
+  const show = useCallback((opened: boolean) => {
     openRef.current = opened;
     followLatest.current = true;
-    if (!opened) setRevealingId(null);
+    if (!opened) {
+      setRevealingId(null);
+      setPurchase(null);
+    }
     setOpen(opened);
     onOpenChange?.(opened);
+  }, [onOpenChange]);
+
+  useEffect(() => {
+    if (!guideToken || !checkoutRequest) return;
+    show(true);
+    setPurchase(checkoutRequest);
+    onCheckoutHandled?.();
+  }, [guideToken, checkoutRequest, onCheckoutHandled, show]);
+
+  const scrollToStart = useCallback(() => scroll.current?.scrollTo({ y: 0, animated: false }), []);
+  function returnToChat() {
+    if (purchaseBusy) return;
+    Keyboard.dismiss();
+    followLatest.current = true;
+    setPurchase(null);
   }
 
   function navigateFromReply(target: PatinhoDestination) {
     if (!onDestination || afterDismiss.current) return;
     Keyboard.dismiss();
+    if (target.kind === 'checkout' && guideToken) {
+      setPurchase(target);
+      scrollToStart();
+      return;
+    }
     if (Platform.OS === 'ios') afterDismiss.current = target;
     show(false);
     if (Platform.OS !== 'ios') onDestination(target);
@@ -164,7 +195,7 @@ function PatinhoChat({ admin, guideToken, showLauncher = true, onDestination, on
     });
   }
 
-  if (!enabled) return null;
+  if (!enabled && !purchase) return null;
   const flow = workflow.flow;
   const canSend = !pending && Boolean(input.trim());
   const canRetry = !pending && !flow;
@@ -172,12 +203,13 @@ function PatinhoChat({ admin, guideToken, showLauncher = true, onDestination, on
     {showLauncher && !open && <PatinhoLauncher bottom={Math.max(insets.bottom, admin ? 16 : 10) + (admin ? 8 : 84)} motion={motion} onPress={() => {
       if (!afterDismiss.current) show(true);
     }} />}
-    {(open || !!afterDismiss.current) && <Sheet visible={open} centered nearFullScreen title="Patinho" titleIcon={<PatinhoAvatar />}
-      description={admin ? 'Apoio à administração' : 'Atendimento do Esporte'} onClose={() => show(false)} onDismiss={finishDismiss}
+    {(open || !!afterDismiss.current) && <Sheet visible={open} centered nearFullScreen title={purchase ? 'Comprar ingresso' : 'Patinho'} titleIcon={<PatinhoAvatar />}
+      description={purchase ? 'Compra pelo Patinho' : admin ? 'Apoio à administração' : 'Atendimento do Esporte'}
+      onClose={() => show(false)} onDismiss={finishDismiss} closeDisabled={purchaseBusy}
       scrollRef={scroll} onScroll={({ nativeEvent }) => {
         followLatest.current = nativeEvent.contentSize.height - nativeEvent.layoutMeasurement.height - nativeEvent.contentOffset.y < 72;
-      }} onContentSizeChange={() => { if (messages.length && followLatest.current) scroll.current?.scrollToEnd({ animated: false }); }}
-      footer={<View style={{ gap: 8 }}>
+      }} onContentSizeChange={() => { if (!purchase && messages.length && followLatest.current) scroll.current?.scrollToEnd({ animated: false }); }}
+      footer={!purchase && <View style={{ gap: 8 }}>
         {!!error && <Text accessibilityRole="alert" style={{ color: colors.danger, fontSize: 13 }}>{error}</Text>}
         {workflow.acceptsText && <View style={[styles.composer, { borderColor: colors.border, backgroundColor: colors.soft }]}>
           <TextInput accessibilityLabel="Mensagem para o Patinho" placeholder="Escreva sua pergunta…" placeholderTextColor={colors.subtle}
@@ -189,7 +221,9 @@ function PatinhoChat({ admin, guideToken, showLauncher = true, onDestination, on
           </Pressable>
         </View>}
       </View>}>
-      <View style={styles.thread}>
+      {purchase ? <PatinhoTicketCheckout key={purchase.id} purchase={purchase} busy={purchaseBusy} onBack={returnToChat}
+        onBusyChange={setPurchaseBusy} onStepChange={scrollToStart} onOrders={() => navigateFromReply({ kind: 'orders' })}
+        onGames={() => navigateFromReply({ kind: 'tickets' })} /> : <View style={styles.thread}>
         <AssistantBubble>
           <Text heading style={[styles.welcomeTitle, { color: colors.text }]}>{admin ? 'O que vamos preparar hoje?' : 'Oi! Como posso te ajudar?'}</Text>
           <Text style={[styles.supportText, { color: colors.muted }]}>
@@ -255,9 +289,38 @@ function PatinhoChat({ admin, guideToken, showLauncher = true, onDestination, on
             setError(''); setInput(''); append('user', label); applyChoice();
           }} />)}
         </View>}
-      </View>
+      </View>}
     </Sheet>}
   </>;
+}
+
+function PatinhoTicketCheckout({ purchase, busy, onBack, onBusyChange, onStepChange, onOrders, onGames }: {
+  purchase: PatinhoCheckout; busy: boolean; onBack: () => void; onBusyChange: (busy: boolean) => void;
+  onStepChange: () => void; onOrders: () => void; onGames: () => void;
+}) {
+  const { colors } = useTheme();
+  const [match, setMatch] = useState<Match>();
+  const [status, setStatus] = useState<'loading' | 'found' | 'absent' | 'error'>('loading');
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setStatus('loading');
+    void clubApi.matches().then(matches => {
+      if (!active) return;
+      const selected = matches.find(row => row.id === purchase.id);
+      setMatch(selected);
+      setStatus(selected ? 'found' : 'absent');
+    }).catch(() => { if (active) setStatus('error'); });
+    return () => { active = false; };
+  }, [purchase.id, attempt]);
+  return <View style={{ gap: 12 }}>
+    <TextAction icon={ArrowLeft} label="Voltar à conversa" onPress={onBack} disabled={busy} />
+    {status === 'loading' && <ActivityIndicator accessibilityLabel="Consultando a partida" color={colors.primary} />}
+    {status === 'error' && <><Text role="alert" style={{ color: colors.muted }}>Não consegui consultar a partida agora.</Text><Button secondary label="Tentar novamente" onPress={() => setAttempt(value => value + 1)} /></>}
+    {status === 'absent' && <><Text role="alert" style={{ color: colors.muted }}>Esta partida saiu da agenda de jogos disponíveis.</Text><Button secondary label="Ver outros jogos" onPress={onGames} /></>}
+    {status === 'found' && match && <TicketSheet visible inline selectedMatch={match} initialQuantity={purchase.quantity}
+      onClose={onBack} onMyTickets={onOrders} onBusyChange={onBusyChange} onStepChange={onStepChange} />}
+  </View>;
 }
 
 function PatinhoAvatar({ size = 'header' }: { size?: 'header' | 'launcher' | 'thread' }) {
@@ -357,15 +420,21 @@ function AssistantMessage({ row, animate, onComplete, onDestination, onSuggest }
     {!animate && !!row.links?.length && <View style={styles.replyLinks}>
       {row.links.map(link => {
         const Icon = destinationIcons[link.destination.kind];
+        const purchaseLink = link.destination.kind === 'checkout';
+        const accent = purchaseLink ? colors.onPrimary : colors.primary;
         return <Pressable key={`${link.destination.kind}:${'id' in link.destination ? link.destination.id : ''}`}
           accessibilityRole="button" accessibilityLabel={link.detail ? `${link.label}, ${link.detail}` : link.label} onPress={() => onDestination(link.destination)}
-          style={({ pressed }) => [styles.replyLink, { borderColor: colors.brandBorder, backgroundColor: pressed ? colors.primarySoft : colors.surface }]}>
-          <View style={[styles.actionIcon, { backgroundColor: colors.primarySoft }]}><Icon size={16} color={colors.primary} /></View>
+          style={({ pressed }) => [styles.replyLink, {
+            borderColor: purchaseLink ? colors.primaryStrong : colors.brandBorder,
+            backgroundColor: purchaseLink ? colors.primaryStrong : pressed ? colors.primarySoft : colors.surface,
+            opacity: pressed && purchaseLink ? 0.84 : 1,
+          }]}>
+          <View style={[styles.actionIcon, { backgroundColor: purchaseLink ? colors.onPrimary + '24' : colors.primarySoft }]}><Icon size={16} color={accent} /></View>
           <View style={styles.replyLinkCopy}>
-            <Text style={[styles.actionLabel, { flex: 0, color: colors.text }]}>{link.label}</Text>
-            {!!link.detail && <Text style={[styles.replyDetail, { color: colors.muted }]}>{link.detail}</Text>}
+            <Text style={[styles.actionLabel, { flex: 0, color: purchaseLink ? colors.onPrimary : colors.text }]}>{link.label}</Text>
+            {!!link.detail && <Text style={[styles.replyDetail, { color: purchaseLink ? colors.onPrimary : colors.muted, opacity: purchaseLink ? 0.9 : 1 }]}>{link.detail}</Text>}
           </View>
-          <ArrowUpRight size={16} color={colors.primary} strokeWidth={1.8} />
+          <ArrowUpRight size={16} color={accent} strokeWidth={1.8} />
         </Pressable>;
       })}
     </View>}

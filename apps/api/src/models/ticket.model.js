@@ -10,16 +10,16 @@ import { captureFinancialPolicy, recordTicketFinancial } from '../lib/ticket-fin
 
 const checkout = createTicketCheckoutStore(db, { tenantSlug: env.TENANT_SLUG });
 export const writeAudit = (tx, actorId, action, entityId, details) => tx.auditLog.create({ data: { actorId, action, entityId, details } });
-export async function withAvailability(client, matches) {
+export async function withAvailability(client, matches, now = new Date()) {
   const ids = matches.flatMap((match) => match.sectors.map((sector) => sector.id));
-  const inventory = ids.length ? await client.ticket.groupBy({ by: ['sectorId'], where: { sectorId: { in: ids }, ...inventoryWhere() }, _sum: { quantity: true, voidedQuantity: true } }) : [];
+  const inventory = ids.length ? await client.ticket.groupBy({ by: ['sectorId'], where: { sectorId: { in: ids }, ...inventoryWhere(now) }, _sum: { quantity: true, voidedQuantity: true } }) : [];
   const occupied = new Map(inventory.map((item) => [item.sectorId, occupiedQuantity(item._sum)]));
-  const serverTime = new Date().toISOString();
+  const serverTime = now.toISOString();
   return matches.map((match) => ({ ...match, serverTime, sectors: match.sectors.map((sector) => ({ ...sector, available: Math.max(0, sector.capacity - (occupied.get(sector.id) || 0)) })) }));
 }
 export const ticketModel = {
   async matches() {
-    const matches = await db.match.findMany({ where: { ...clubCatalog(env.TENANT_SLUG), published: true, startsAt: { gt: new Date() } }, orderBy: { startsAt: 'asc' }, include: { sectors: { orderBy: { priceCents: 'asc' } } }, take: 50 });
+    const matches = await db.match.findMany({ where: { ...clubCatalog(env.TENANT_SLUG), published: true, startsAt: { gt: new Date() } }, orderBy: [{ startsAt: 'asc' }, { id: 'asc' }], include: { sectors: { orderBy: { priceCents: 'asc' } } }, take: 50 });
     return withAvailability(db, matches);
   },
   async tickets(userId) {

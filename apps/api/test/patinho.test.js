@@ -9,7 +9,10 @@ import { inject } from './helpers/inject.js';
 
 const requestBody = { message: 'Quero cadastrar uma notícia', history: [] };
 const news = { type: 'news', title: 'Jogo no domingo', summary: 'Confira os dados do próximo jogo.', body: 'O clube confirmou que o próximo jogo será no domingo.' };
-const completed = data => Response.json({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(data) }] }] });
+const completed = data => Response.json({
+  status: 'completed',
+  output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify('shortcuts' in data ? { ticketQuantity: null, ...data } : data) }] }],
+});
 
 test('the public guide sends only public knowledge and maps shortcuts to trusted records', async () => {
   const message = 'Abra a Central de Ingressos.';
@@ -72,14 +75,43 @@ test('free questions, short clarifications and confirmed replies use the same gu
   assert.equal(calls[0].text.format.schema.properties.suggestedReplies.maxItems, 3);
 });
 
+test('checkout shortcuts only target matches with live sales and preserve an explicit quantity for compatible apps', async () => {
+  const now = '2027-01-01T20:00:00Z';
+  const open = {
+    id: 'open-match', homeTeam: 'Esporte', awayTeam: 'Treze', startsAt: '2027-01-02T20:00:00Z', serverTime: now,
+    salesEnabled: true, stadium: 'Estádio', sectors: [{ name: 'Arquibancada', priceCents: 2000, available: 7, salesEnabled: true }],
+  };
+  const scheduled = { ...open, id: 'future-match', awayTeam: 'Sousa', salesOpenAt: '2027-01-02T12:00:00Z' };
+  const soldOut = { ...open, id: 'sold-out', sectors: [{ ...open.sectors[0], available: 0 }] };
+  const contexts = [];
+  const service = createPatinhoService({ apiKey: 'fake', model: 'gpt-6-luna', load: async () => [],
+    readCatalog: async () => ({ matches: [open, scheduled, soldOut] }),
+    fetcher: async (_url, options) => {
+      contexts.push(JSON.parse(options.body).input[0].content);
+      return completed({ message: 'Confira o jogo e a compra.', shortcuts: ['match-1', 'checkout-1', 'checkout-2', 'checkout-3'], suggestedReplies: [], ticketQuantity: 2 });
+    },
+  });
+  const input = { message: 'Quero dois ingressos para o Treze', history: [] };
+  const modern = await service.chat(input, false, { checkoutEnabled: true });
+  assert.deepEqual(modern.links.map(link => link.destination), [{ kind: 'match', id: open.id }, { kind: 'checkout', id: open.id, quantity: 2 }]);
+  assert.match(contexts[0], /Vendas abertas/);
+  assert.match(contexts[0], /Vendas a partir de/);
+  assert.doesNotMatch(contexts[0], /checkout-2|checkout-3|open-match/);
+  const legacy = await service.chat(input, false);
+  assert.deepEqual(legacy.links.map(link => link.destination), [{ kind: 'match', id: open.id }]);
+  assert.doesNotMatch(contexts[1], /checkout-1/);
+});
+
 test('the catalog uses published matches and only recommends active products to connected fans', async () => {
   const now = new Date('2027-01-01T12:00:00Z');
-  const first = { id: 'earlier', homeTeam: 'Esporte', awayTeam: 'Aurora', stadium: 'Patos', competition: 'Estadual' };
-  const named = { ...first, id: 'named', awayTeam: 'Botafogo' };
+  const first = { id: 'earlier', homeTeam: 'Esporte', awayTeam: 'Aurora', stadium: 'Patos', competition: 'Estadual',
+    startsAt: new Date('2027-01-02T21:00:00Z'), sectors: [{ id: 'arquibancada', capacity: 10, salesEnabled: true }] };
+  const named = { ...first, id: 'named', awayTeam: 'Botafogo', startsAt: new Date('2027-01-03T21:00:00Z'), sectors: [] };
   const red = { id: 'red-product', name: 'Camisa vermelha', category: 'Camisas', priceCents: 9900, variants: [{ label: 'M' }] };
   const white = { ...red, id: 'white-product', name: 'Camisa branca' };
   let productsRead = 0;
   const client = {
+    ticket: { groupBy: async () => [{ sectorId: 'arquibancada', _sum: { quantity: 3, voidedQuantity: 1 } }] },
     match: { findMany: async query => {
       assert.equal(query.where.published, true);
       assert.equal(query.where.startsAt.gt, now);
@@ -100,12 +132,15 @@ test('the catalog uses published matches and only recommends active products to 
   };
   const history = [{ role: 'user', content: 'Tem camisa do Esporte?' }];
   const guest = await readPatinhoCatalog(client, 'club-test', { now, signedIn: false, message: 'E o jogo do Botafogo?', history });
-  assert.deepEqual(guest.matches, [named, first]);
+  assert.deepEqual(guest.matches.map(row => row.id), [named.id, first.id]);
+  assert.equal(guest.matches[1].sectors[0].available, 8);
   assert.deepEqual(guest.products, []);
   assert.equal(productsRead, 0);
   const member = await readPatinhoCatalog(client, 'club-test', { now, signedIn: true, message: 'A vermelha', history });
   assert.deepEqual(member.products.map(row => row.id), ['red-product', 'white-product']);
   assert.equal(productsRead, 1);
+  const onSunday = await readPatinhoCatalog(client, 'club-test', { now, signedIn: false, message: 'Jogo de domingo', history: [] });
+  assert.equal(onSunday.matches[0].id, named.id);
 });
 
 test('the same guide resolves product shortcuts without exposing catalog details to guests', async () => {

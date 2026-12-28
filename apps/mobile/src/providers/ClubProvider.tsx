@@ -45,11 +45,19 @@ export function ClubProvider({ children }: React.PropsWithChildren) {
     return exclusive('ticket', async () => {
       const match = matchId ? data?.matches.find((item) => item.id === matchId) : data?.nextMatch;
       const sector = match?.sectors.find((item) => item.id === sectorId);
-      if (!match || !sector) throw new Error('Selecione um setor.');
+      const targetId = matchId ?? match?.id;
+      if (!targetId || !sectorId) throw new Error('Selecione um setor.');
       if (!Number.isInteger(quantity) || quantity < 1 || quantity > 4) throw new Error('Escolha de 1 a 4 ingressos.');
-      const existing = data?.tickets.find((ticket) => ticket.match.id === match.id && !['EXPIRED', 'CANCELED'].includes(ticket.status) && !(ticket.status === 'PENDING' && ticket.expiresAt && new Date(ticket.expiresAt) <= new Date()));
-      if (demoMode && existing) throw new Error('Você já tem um ingresso ou solicitação para este jogo.');
-      const ticket: Ticket = demoMode ? { id: `DEMO-${Date.now()}`, status: 'ISSUED', quantity, expiresAt: null, createdAt: new Date().toISOString(), priceCents: sector.priceCents * quantity, match, sector } : await clubApi.ticket(token!, match.id, sector.id, quantity, expectedTotalCents);
+      let ticket: Ticket;
+      if (demoMode) {
+        if (!match || !sector) throw new Error('Selecione um setor.');
+        const existing = data?.tickets.find(ticket => ticket.match.id === targetId && !['EXPIRED', 'CANCELED'].includes(ticket.status)
+          && !(ticket.status === 'PENDING' && ticket.expiresAt && Date.parse(ticket.expiresAt) <= Date.now()));
+        if (existing) throw new Error('Você já tem um ingresso ou solicitação para este jogo.');
+        ticket = { id: `DEMO-${Date.now()}`, status: 'ISSUED', quantity, expiresAt: null, createdAt: new Date().toISOString(), priceCents: sector.priceCents * quantity, match, sector };
+      } else {
+        ticket = await clubApi.ticket(token!, targetId, sectorId, quantity, expectedTotalCents);
+      }
       setData((current) => current ? { ...current, tickets: [ticket, ...current.tickets.filter((item) => item.id !== ticket.id)] } : current);
       if (!demoMode) await refresh();
       return ticket;

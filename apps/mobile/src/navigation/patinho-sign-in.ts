@@ -2,6 +2,7 @@ import { Platform } from 'react-native';
 import type { PatinhoDestination } from '../services/patinho';
 
 const key = 'nacional.patinho-destination';
+const isId = (id: unknown): id is string => typeof id === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
 
 export function readPatinhoDestination(): PatinhoDestination | null {
   if (Platform.OS !== 'web') return null;
@@ -10,8 +11,12 @@ export function readPatinhoDestination(): PatinhoDestination | null {
     switch (target?.kind) {
       case 'match':
       case 'product':
-        return typeof target.id === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(target.id)
-          ? { kind: target.kind, id: target.id } : null;
+        return isId(target.id) ? { kind: target.kind, id: target.id } : null;
+      case 'checkout':
+        return isId(target.id) ? {
+          kind: 'checkout', id: target.id,
+          quantity: Number.isInteger(target.quantity) && target.quantity >= 1 && target.quantity <= 4 ? target.quantity : undefined,
+        } : null;
       case 'tickets':
       case 'orders':
       case 'plans':

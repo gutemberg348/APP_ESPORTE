@@ -64,7 +64,7 @@ export function Sheet({ visible, title, titleIcon, description, onClose, onDismi
           </View>
           {variant === 'admin' ? <AdminButton label="Fechar janela" icon={X} iconOnly variant="ghost" disabled={closeDisabled} onPress={close} /> : <Pressable onPress={close} disabled={closeDisabled} accessibilityRole="button" accessibilityLabel="Fechar" hitSlop={12}><X color={colors.muted} size={24} /></Pressable>}
         </View>
-        <ScrollView ref={scrollRef} onScroll={onScroll} scrollEventThrottle={onScroll ? 32 : undefined} onContentSizeChange={onContentSizeChange} style={[{ flexShrink: 1 }, fillScroll]} keyboardShouldPersistTaps="handled" nestedScrollEnabled showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 16 }}>{children}</ScrollView>
+        <ScrollView ref={scrollRef} onScroll={onScroll} scrollEventThrottle={onScroll ? 32 : undefined} onContentSizeChange={onContentSizeChange} style={[{ flexShrink: 1 }, fillScroll]} keyboardShouldPersistTaps="handled" nestedScrollEnabled showsVerticalScrollIndicator={nearFullScreen} contentContainerStyle={{ gap: 16 }}>{children}</ScrollView>
         {footer && <View style={{ flexShrink: 0, marginTop: 16 }}>{footer}</View>}
       </View>
     </KeyboardAvoidingView>

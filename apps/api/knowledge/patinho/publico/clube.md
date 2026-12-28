@@ -4,7 +4,7 @@ O aplicativo Sócio Esporte reúne os serviços do Esporte Clube de Patos, de Pa
 
 ## Ingressos
 
-Entre no app e abra a Central de Ingressos pela tela Início. Escolha a partida publicada, o setor, os ingressos e as opções exibidas no pedido. O Patinho também pode abrir a central ou levar aos detalhes de uma partida da agenda. Conclua o pagamento no próprio app. O código de entrada fica em Meus ingressos após a emissão. Apresente o QR ou código de barras exibido no ingresso na portaria. Preços, disponibilidade e horários valem conforme aparecem na partida e no pedido.
+Entre no app e abra a Central de Ingressos pela tela Início. Escolha a partida publicada, o setor e a quantidade. O Patinho pode abrir a central, levar aos detalhes de uma partida ou abrir a compra dentro do chat quando há vendas e setores disponíveis. Na compra, confira o resumo, preencha o CPF no formulário quando solicitado e confirme a reserva para acessar o pagamento. O código de entrada fica em Meus ingressos após a emissão. Apresente o QR ou código de barras exibido no ingresso na portaria. Preços, disponibilidade e horários valem conforme aparecem na partida e no pedido.
 
 ## Planos de sócio e carteira
 

@@ -115,7 +115,6 @@ export function ClubTabs({ active, onChange, children }: React.PropsWithChildren
         ] }]}>
         <LinearGradient colors={isDark ? [colors.primary + '52', colors.navActive + 'eb', colors.primaryEnd + '95'] : ['#ffffffdd', colors.navActive + 'da', colors.primary + '32']}
           style={[styles.lensGlass, { borderColor: isDark ? colors.primary + '7a' : '#fffffff0' }]} />
-        <View style={[styles.reflection, { backgroundColor: isDark ? '#ffffff53' : '#ffffffda' }]} />
       </Animated.View>}
       {tabs.map(({ id, icon: Icon, label }, index) => {
         const highlighted = (preview ?? selected) === index;
@@ -143,6 +142,5 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.28, shadowOffset: { width: 0, height: 2 }, shadowRadius: 8,
   },
   lensGlass: { ...StyleSheet.absoluteFill, borderRadius: 999, borderWidth: 1 },
-  reflection: { position: 'absolute', left: '21%', right: '21%', height: 1, top: 2, borderRadius: 1 },
   tab: { flex: 1, minWidth: 0, justifyContent: 'center', alignItems: 'center', gap: 2, paddingVertical: 5, borderRadius: 999 },
 });
