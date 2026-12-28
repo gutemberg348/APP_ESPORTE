@@ -75,31 +75,44 @@ test('free questions, short clarifications and confirmed replies use the same gu
   assert.equal(calls[0].text.format.schema.properties.suggestedReplies.maxItems, 3);
 });
 
-test('checkout shortcuts only target matches with live sales and preserve an explicit quantity for compatible apps', async () => {
+test('compatible apps get match cards and checkout shortcuts only for open sales', async () => {
   const now = '2027-01-01T20:00:00Z';
   const open = {
-    id: 'open-match', homeTeam: 'Esporte', awayTeam: 'Treze', startsAt: '2027-01-02T20:00:00Z', serverTime: now,
+    id: 'open-match', homeTeam: 'Treze', awayTeam: 'Esporte', isHome: false, competition: 'Paraibano',
+    startsAt: '2027-01-02T20:00:00Z', serverTime: now,
     salesEnabled: true, stadium: 'Estádio', sectors: [{ name: 'Arquibancada', priceCents: 2000, available: 7, salesEnabled: true }],
   };
-  const scheduled = { ...open, id: 'future-match', awayTeam: 'Sousa', salesOpenAt: '2027-01-02T12:00:00Z' };
+  const scheduled = { ...open, id: 'future-match', homeTeam: 'Sousa', salesOpenAt: '2027-01-02T12:00:00Z' };
   const soldOut = { ...open, id: 'sold-out', sectors: [{ ...open.sectors[0], available: 0 }] };
-  const contexts = [];
+  const calls = [];
   const service = createPatinhoService({ apiKey: 'fake', model: 'gpt-6-luna', load: async () => [],
     readCatalog: async () => ({ matches: [open, scheduled, soldOut] }),
     fetcher: async (_url, options) => {
-      contexts.push(JSON.parse(options.body).input[0].content);
+      calls.push(JSON.parse(options.body));
       return completed({ message: 'Confira o jogo e a compra.', shortcuts: ['match-1', 'checkout-1', 'checkout-2', 'checkout-3'], suggestedReplies: [], ticketQuantity: 2 });
     },
   });
   const input = { message: 'Quero dois ingressos para o Treze', history: [] };
-  const modern = await service.chat(input, false, { checkoutEnabled: true });
+  const controller = createPatinhoController(service);
+  const { data: modern } = await controller.guide({
+    req: { ip: '127.0.0.1' }, body: input, url: new URL('http://localhost/v1/assistant?checkout=1&matchCards=1'),
+  });
   assert.deepEqual(modern.links.map(link => link.destination), [{ kind: 'match', id: open.id }, { kind: 'checkout', id: open.id, quantity: 2 }]);
-  assert.match(contexts[0], /Vendas abertas/);
-  assert.match(contexts[0], /Vendas a partir de/);
-  assert.doesNotMatch(contexts[0], /checkout-2|checkout-3|open-match/);
+  assert.deepEqual(modern.links[0].match, {
+    homeTeam: 'Treze', awayTeam: 'Esporte', isHome: false, competition: 'Paraibano',
+    startsAt: '2027-01-02T20:00:00.000Z', stadium: 'Estádio', sale: 'Vendas abertas', canBuy: true,
+  });
+  assert.deepEqual(modern.links[1].match, modern.links[0].match);
+  assert.match(calls[0].instructions, /O app monta cartões/);
+  const context = calls[0].input[0].content;
+  assert.match(context, /Vendas abertas/);
+  assert.match(context, /Vendas a partir de/);
+  assert.doesNotMatch(context, /checkout-2|checkout-3|open-match/);
   const legacy = await service.chat(input, false);
   assert.deepEqual(legacy.links.map(link => link.destination), [{ kind: 'match', id: open.id }]);
-  assert.doesNotMatch(contexts[1], /checkout-1/);
+  assert.equal(legacy.links[0].match, undefined);
+  assert.doesNotMatch(calls[1].instructions, /O app monta cartões/);
+  assert.doesNotMatch(calls[1].input[0].content, /checkout-1/);
 });
 
 test('the catalog uses published matches and only recommends active products to connected fans', async () => {

@@ -6,9 +6,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Match } from '@nacional/shared/types';
 import { useTheme } from '../theme/ThemeProvider';
 import { club } from '../config/club';
-import { patinhoApi, type PatinhoAction, type PatinhoCheckout, type PatinhoDestination, type PatinhoLink, type PatinhoMessage } from '../services/patinho';
+import { patinhoApi, type PatinhoAction, type PatinhoCheckout, type PatinhoDestination, type PatinhoLink, type PatinhoMatchPreview, type PatinhoMessage } from '../services/patinho';
 import { clubApi } from '../services/club';
-import { money } from '../utils/format';
+import { matchDate, money } from '../utils/format';
+import { PatinhoMatchCard } from './PatinhoMatchCard';
 import { Text, TextInput } from './Typography';
 import { Sheet } from './Sheet';
 import { ProductImage } from './shop/ProductImage';
@@ -27,6 +28,38 @@ type Props = {
 };
 type ReplyOptions = { links?: PatinhoLink[]; suggestedReplies?: string[] };
 type ChatRow = PatinhoMessage & ReplyOptions & { id: number; delivery?: 'sending' | 'failed'; failure?: string };
+type MatchReplyLink = { matchId: string; match: PatinhoMatchPreview; checkout?: PatinhoCheckout };
+
+function groupReplyLinks(links: PatinhoLink[] = []) {
+  const items: (PatinhoLink | MatchReplyLink)[] = [];
+  const games = new Map<string, MatchReplyLink>();
+  for (const link of links) {
+    const { destination, match } = link;
+    if (!match || (destination.kind !== 'match' && destination.kind !== 'checkout')) {
+      items.push(link);
+      continue;
+    }
+    let game = games.get(destination.id);
+    if (!game) {
+      game = { matchId: destination.id, match };
+      games.set(destination.id, game);
+      items.push(game);
+    }
+    if (destination.kind === 'checkout') game.checkout = destination;
+  }
+  return items;
+}
+
+function toHistory({ role, content, links }: ChatRow): PatinhoMessage {
+  const games = groupReplyLinks(links).flatMap(link => {
+    if (!('matchId' in link)) return [];
+    const { homeTeam, awayTeam, startsAt, stadium } = link.match;
+    return [`${homeTeam} × ${awayTeam} · ${matchDate(startsAt)} · ${stadium}`];
+  });
+  const context = games.length ? `\nPartidas exibidas, na ordem: ${games.join('\n')}` : '';
+  return { role, content: `${content}${context}`.slice(0, 2200) };
+}
+
 const mascot = require('../../assets/patinho-avatar.png');
 const shortcuts: { action: PatinhoAction; label: string; icon: LucideIcon }[] = [
   { action: 'news', label: 'Criar notícia', icon: Newspaper },
@@ -146,8 +179,7 @@ function PatinhoChat({ admin, guideToken, showLauncher = true, checkoutRequest, 
   function sendQuestion(content: string, retryId?: number) {
     return run(async () => {
       const id = retryId ?? ++messageId.current;
-      const history = messages.filter(row => !row.delivery).slice(-8)
-        .map(({ role, content: previous }) => ({ role, content: previous.slice(0, 2200) }));
+      const history = messages.filter(row => !row.delivery).slice(-8).map(toHistory);
       const outgoing: ChatRow = { id, role: 'user', content, delivery: 'sending' };
       setMessages(current => [...current.filter(row => row.id !== id), outgoing].slice(-30));
       try {
@@ -394,6 +426,7 @@ function AssistantMessage({ row, animate, onComplete, onDestination, onSuggest }
 }) {
   const { colors } = useTheme();
   const characters = useMemo(() => Array.from(row.content), [row.content]);
+  const links = useMemo(() => groupReplyLinks(row.links), [row.links]);
   const [visibleCharacters, setVisibleCharacters] = useState(1);
   useEffect(() => {
     if (!animate) return;
@@ -417,8 +450,16 @@ function AssistantMessage({ row, animate, onComplete, onDestination, onSuggest }
     {!animate && onSuggest && !!row.suggestedReplies?.length && <View style={[styles.suggestions, styles.replySuggestions]}>
       {row.suggestedReplies.map(label => <ChoiceButton key={label} label={label} disabled={false} onPress={() => onSuggest(label)} />)}
     </View>}
-    {!animate && !!row.links?.length && <View style={styles.replyLinks}>
-      {row.links.map(link => {
+    {!animate && !!links.length && <View style={styles.replyLinks}>
+      {links.map(link => {
+        if ('matchId' in link) {
+          const { matchId, match, checkout } = link;
+          return <View key={matchId} style={styles.replyMatch}>
+            <PatinhoMatchCard match={match}
+              onDetails={() => onDestination({ kind: 'match', id: matchId })}
+              onCheckout={checkout && (() => onDestination(checkout))} />
+          </View>;
+        }
         const Icon = destinationIcons[link.destination.kind];
         const purchaseLink = link.destination.kind === 'checkout';
         const accent = purchaseLink ? colors.onPrimary : colors.primary;
@@ -525,6 +566,7 @@ const styles = StyleSheet.create({
   replyGroup: { gap: 6 },
   replySuggestions: { marginLeft: 37 },
   replyLinks: { marginLeft: 37, gap: 6 },
+  replyMatch: { marginLeft: -18 },
   replyLink: { flexDirection: 'row', alignItems: 'center', gap: 9, borderWidth: 1, borderRadius: 13,
     paddingHorizontal: 10, paddingVertical: 8, minHeight: 46 },
   replyLinkCopy: { flex: 1, minWidth: 0, gap: 1 },

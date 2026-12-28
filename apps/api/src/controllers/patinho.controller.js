@@ -52,7 +52,8 @@ export function createPatinhoController(service) {
     if (!allowed || !(admin ? staffBudget : publicBudget)('all')) throw new AppError(429, 'PATINHO_LIMIT', 'Muitas perguntas seguidas. Aguarde alguns minutos.');
     const signedIn = !admin && !!user?.active && ['USER', 'ADMIN'].includes(user.role);
     const checkoutEnabled = !admin && url?.searchParams.get('checkout') === '1';
-    return { data: await service.chat(body, admin, { signedIn, checkoutEnabled }) };
+    const matchCardsEnabled = !admin && url?.searchParams.get('matchCards') === '1';
+    return { data: await service.chat(body, admin, { signedIn, checkoutEnabled, matchCardsEnabled }) };
   }
 
   return {

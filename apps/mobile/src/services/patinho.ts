@@ -4,7 +4,17 @@ export type PatinhoMessage = { role: 'user' | 'assistant'; content: string };
 export type PatinhoAction = 'news' | 'product' | 'report' | 'ticket';
 export type PatinhoCheckout = { kind: 'checkout'; id: string; quantity?: number };
 export type PatinhoDestination = { kind: 'tickets' | 'orders' | 'plans' | 'shop' | 'news' } | { kind: 'match' | 'product'; id: string } | PatinhoCheckout;
-export type PatinhoLink = { label: string; detail?: string; destination: PatinhoDestination };
+export type PatinhoMatchPreview = {
+  homeTeam: string;
+  awayTeam: string;
+  isHome: boolean;
+  startsAt: string;
+  stadium: string;
+  competition?: string | null;
+  sale: string;
+  canBuy: boolean;
+};
+export type PatinhoLink = { label: string; detail?: string; destination: PatinhoDestination; match?: PatinhoMatchPreview };
 export type TicketReportPeriod = 'today' | 'week' | 'all';
 export type PatinhoTicketReport = {
   range: TicketReportPeriod; onlineIssued: number; onlineUsed: number; counterIssued: number; counterUsed: number;
@@ -16,7 +26,7 @@ export type PatinhoStockVariant = { label: string; initialStock: number };
 export const patinhoApi = {
   status: () => request<{ enabled: boolean }>('/assistant'),
   chat: (message: string, history: PatinhoMessage[], { token, admin = false }: { token?: string; admin?: boolean } = {}) => request<PatinhoReply>(
-    admin ? '/admin/assistant' : '/assistant?checkout=1',
+    admin ? '/admin/assistant' : '/assistant?checkout=1&matchCards=1',
     { method: 'POST', token, body: { message, history }, timeoutMs: 32000 },
   ),
   article: (token: string, body: { title: string; subject: string; revision?: string }) =>

@@ -64,7 +64,7 @@ export async function readPatinhoCatalog(client, tenantSlug, { message, history,
       where: { ...clubCatalog(tenantSlug), published: true, startsAt: { gt: now } },
       orderBy: [{ startsAt: 'asc' }, { id: 'asc' }], take: 50,
       select: {
-        id: true, homeTeam: true, awayTeam: true, stadium: true, competition: true, startsAt: true,
+        id: true, homeTeam: true, awayTeam: true, isHome: true, stadium: true, competition: true, startsAt: true,
         salesEnabled: true, salesOpenAt: true, salesCloseAt: true,
         sectors: { select: { id: true, name: true, salesEnabled: true, capacity: true, priceCents: true } },
       },
